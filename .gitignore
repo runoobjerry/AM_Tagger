@@ -1,0 +1,44 @@
+# Go build & test artifacts
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.*
+/bin/
+/dist/
+/build/
+/am-tagger
+
+# MyGo dev & packaging artifacts
+/.mygo/
+mygo_windows_*.syso
+*.app/
+*.dmg
+*.msix
+
+# Local configs, credentials, tokens & logs (never commit real secrets)
+.env
+.env.*
+*.log
+*.token
+config.yaml
+credentials.yaml
+*.local.yaml
+*.local.yml
+
+# Temporary files
+tmp/
+*.tmp
+*.bak
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+*~

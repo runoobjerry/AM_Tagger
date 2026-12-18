@@ -1,0 +1,8 @@
+{
+  "name": "AM Tagger",
+  "slug": "am-tagger",
+  "identifier": "com.amtagger.app",
+  "version": "0.1.0",
+  "main": "./cmd/am-tagger",
+  "out": "build"
+}
