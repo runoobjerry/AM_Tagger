@@ -1,8 +1,8 @@
 # AGENTS.md
 
-本项目为 **AM Tagger**（Manzana Apple Music Tagger Enhanced 的 Go 原生桌面重写版，基于 MyGo 原生 GPU UI + Lobe MyGo 组件库 + `go.senan.xyz/taglib`），面向 macOS 与 Windows 双端运行；首版聚焦专辑匹配打标，不做命令行模式。
+本项目为 **AM Tagger**（基于 Go + MyGo 原生 GPU UI + `go.senan.xyz/taglib` 的 Apple Music 元数据打标桌面应用），面向 macOS 与 Windows 双端运行；首版聚焦专辑匹配打标，不做命令行模式。
 
-具体架构设计、UI 交互细节与分阶段实施计划见 [REWRITE_PLAN.md](REWRITE_PLAN.md)；本文件仅保留开发须遵守的约束与红线。按任务路由按需查阅参考资料，不要求每次改动前通读全部文档。
+架构、界面规范、开发与发布说明统一从 [开发文档索引](docs/README.md) 查阅。按任务选择对应资料。
 
 ## 权限与交付边界
 
@@ -21,18 +21,18 @@
 - **明确错误处理**：错误只有两种处理方式——可恢复的返回可执行结果，不可恢复的明确失败并保留错误链。错误仅处理或向上传播一次，禁止在中间层重复记录后继续返回，禁止静默吞错或无限重试。防御逻辑须对应真实可触发的故障路径，避免冗余校验。
 - **数据目录与配置格式**：配置、缓存与日志按平台标准目录分离（macOS 为 `~/Library/Application Support/...`、`~/Library/Caches/...`、`~/Library/Logs/...`；Windows 为 `%AppData%\...`、`%LocalAppData%\...`），并支持通过环境变量或参数覆盖以便测试隔离。配置文件与凭据使用**不加密的格式化 YAML** 存储。
 
-## MyGo 与 Lobe MyGo 规范
+## MyGo 原生 UI 规范
 
 - **保留式信号模型**：MyGo 原生视图函数仅挂载一次，可变状态统一由 `ui.Signal`、`ui.Memo` 或 `ui.Store` 驱动；跨 goroutine 的状态更新一律经 `win.Update(fn)` 批处理提交。UI 单测须校验 `Untracked()`、`StaticEffects()`、`OwnedWrites()`、`StoreWrites()` 全部为空，且通过 `go tool mygo vet .`。
-- **零高负载动效红线**：严禁在视图树中挂载常驻无限循环动画或高频轮询（如常驻加载旋转或帧驱动定时器）；所有过渡动效须为有限时长或可自动收敛的阻尼弹簧，确保窗口静置时 CPU 占用接近 `0.0%`。
-- **组件复用与国际化**：界面优先复用 Lobe MyGo（`mygo.lobehub.com`）组件、Lucide 图标与设计 Tokens，原生支持明暗主题；展示文案统一接入 MyGo i18n（简体中文与英文），不在业务逻辑中硬编码界面文案。
+- **零高负载动效红线**：严禁在视图树中挂载常驻无限循环动画或高频轮询（如常驻加载旋转或帧驱动定时器）；仅允许在「获取元数据」等短时请求期间条件挂载按钮加载动画并在结束后立即卸载，其余过渡动效须为有限时长或可自动收敛的阻尼弹簧，确保窗口静置时 CPU 占用接近 `0.0%`。
+- **组件复用与国际化**：界面优先复用 MyGo 原生组件（`github.com/egoist/mygo/ui`）、内置 Theme 语义色与样式系统（`github.com/egoist/mygo/style`）及内嵌 Lucide SVG 图标（`ui.Icon`），原生支持明暗主题；展示文案统一接入 MyGo i18n（简体中文与英文），不在业务逻辑中硬编码界面文案。
 - **版本号保护**：切勿覆写 `mygo.App.Version()`，仅在为空或 `"0.0.0"` 时使用开发回退版本号。
 
 ## 业务与安全不变量
 
 - **鉴权健壮性与降级**：Apple Music 公开 JWT 提取须兼容通用 `eyJ...` 结构（不假设固定 `eyJh` 前缀）并支持探针失效刷新；订阅令牌缺失或校验失败时自动降级为无订阅模式，不中断基础元数据与封面打标。
-- **预览只读与安全写入**：元数据拉取、排序调整与预览阶段严格只读，不修改任何本地媒体文件；执行写入前须实时复核源文件状态与路径合法性。未开启「写入前清空全部旧标签」时，严禁抹除用户未勾选的既有字段；「导出到新目录」模式下源文件须保持绝对只读。
-- **无覆盖重命名与路径边界**：目标文件名须经操作系统非法字符清洗与冲突检查，**严禁覆盖已有目标文件**；所有文件写入与重命名须受目标根目录约束，逐分量拒绝符号链接与 Windows Junction 越界。
+- **预览只读与安全写入**：元数据拉取、排序调整与预览阶段严格只读，不修改任何本地媒体文件；执行写入前须实时复核源文件状态与路径合法性。未开启「写入前清空全部旧标签」时，严禁抹除用户未勾选的既有字段。
+- **无覆盖重命名与路径边界**：音频目标文件名须经操作系统非法字符清洗与冲突检查，**严禁覆盖已有目标文件**（外置同名歌词文件允许直接覆盖）；所有文件写入与重命名须受目标根目录约束，逐分量拒绝符号链接与 Windows Junction 越界。
 - **凭据与隐私底线**：尽管本地配置以明文 YAML 持久化，但严禁将真实 `mediaUserToken`、账号信息或私有响应写入运行日志、错误提示、测试夹具、公开截图或 Git 提交；测试一律使用虚构占位凭据。
 
 ## 测试原则与标准校验
@@ -52,9 +52,8 @@ CGO_ENABLED=0 go tool mygo vet .
 
 | 任务场景 | 参考入口 |
 | --- | --- |
-| 查阅 Go 重写架构、UI 交互契约与分阶段测试门禁 | [REWRITE_PLAN.md](REWRITE_PLAN.md) |
-| 了解原 Python 版业务流程与多区域合并参考 | [ARCHITECTURE.md](ARCHITECTURE.md) |
-| 查阅 Lobe MyGo 组件、Tokens 与动效规范 | [Lobe MyGo Skills](https://mygo.lobehub.com/skills.md)、[Lobe MyGo 组件索引](https://mygo.lobehub.com/llms.txt) |
+| 查阅 Go 架构、领域契约与回归测试入口 | [系统架构](docs/architecture.md) |
+| 查阅四大区域 UI 布局、二级弹窗、UX 规范与 MyGo 原生组件映射 | [UI 设计规范](docs/UI_Design.md) |
 | 查阅 MyGo 原生 UI、信号、i18n、桌面 API 或打包配置 | [MyGo 文档总览](https://github.com/egoist/mygo/blob/main/docs/README.md) |
 | 核对 MP4 封面、标准标签与 `----` 自定义原子读写行为 | `go doc go.senan.xyz/taglib` |
 | 后续代码落地后维护 `docs/` 文档 | 主代理统一维护 `docs/`，实现子代理仅读取并汇报事实变更 |

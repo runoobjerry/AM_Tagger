@@ -1,0 +1,65 @@
+package media
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"am-tagger/internal/applemusic"
+)
+
+var Presets = []string{"{track:02d} - {title}", "{disc}-{track:02d} {title}", "{artist} - {title}", "{title}"}
+var Placeholders = []string{"{title}", "{artist}", "{album}", "{album_artist}", "{track}", "{track:02d}", "{track_total}", "{disc}", "{disc_total}"}
+var placeholder = regexp.MustCompile(`\{([a-z_]+)(?::0([1-9])d)?\}`)
+var reserved = regexp.MustCompile(`(?i)^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³]) *(?:\.|$)`)
+var ErrTemplate = errors.New("invalid filename template")
+
+func Filename(template string, a *applemusic.Album, s Slot) (string, error) {
+	t := s.Track
+	strs := map[string]string{"title": t.Title, "artist": t.Artist, "album": a.Name, "album_artist": a.Artist}
+	nums := map[string]int{"track": t.Number, "disc": t.Disc, "track_total": t.Total, "disc_total": t.Discs}
+	old := filepath.Base(s.File.Path)
+	ext := filepath.Ext(old)
+	if strings.ContainsAny(placeholder.ReplaceAllString(template, ""), "{}") {
+		return "", ErrTemplate
+	}
+	var err error
+	name := placeholder.ReplaceAllStringFunc(template, func(v string) string {
+		m := placeholder.FindStringSubmatch(v)
+		if n, ok := nums[m[1]]; ok {
+			width, _ := strconv.Atoi(m[2])
+			return fmt.Sprintf("%0*d", width, n)
+		}
+		if value, ok := strs[m[1]]; ok && m[2] == "" {
+			if value == "" {
+				return s.File.Values[m[1]]
+			}
+			return value
+		}
+		err = ErrTemplate
+		return ""
+	})
+	name = strings.Map(func(r rune) rune {
+		if r < 32 || strings.ContainsRune("<>:\"/\\|?*", r) {
+			return '_'
+		}
+		return r
+	}, name)
+	name = strings.TrimRight(strings.TrimSpace(name), ". ")
+	if err != nil || strings.TrimSpace(template) == "" {
+		return "", ErrTemplate
+	}
+	if name == "" {
+		return old, nil
+	}
+	if reserved.MatchString(name) {
+		name = "_" + name
+	}
+	if !supported(name + ext) {
+		return "", ErrTemplate
+	}
+	return name + ext, nil
+}

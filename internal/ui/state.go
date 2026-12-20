@@ -1,0 +1,358 @@
+package ui
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"am-tagger/internal/applemusic"
+	"am-tagger/internal/config"
+	"am-tagger/internal/media"
+)
+
+type Toast struct{ Key, Detail string }
+type Model struct {
+	Checking                                     *ui.Signal[bool]
+	Storefront                                   *ui.Signal[string]
+	update                                       func(func())
+	fetch                                        func(context.Context, applemusic.Request) (*applemusic.Album, error)
+	validate                                     func(context.Context, string) (string, error)
+	path                                         string
+	Version                                      string
+	URL, Region, Locale, Format, Template        *ui.Signal[string]
+	Rename, Download, Clear, SkipConfirm         *ui.Signal[bool]
+	Fields, Columns                              map[string]*ui.Signal[bool]
+	Language, Theme, User                        *ui.Signal[string]
+	Precision                                    *ui.Signal[int]
+	Files                                        *ui.Signal[[]media.File]
+	Album                                        *ui.Signal[*applemusic.Album]
+	Cover                                        *ui.Signal[*ui.Bitmap]
+	jpeg                                         []byte
+	Slots                                        *ui.Memo[[]media.Slot]
+	Selected, SortKey                            *ui.Signal[string]
+	Desc, Preview, Settings, Fetching, Importing *ui.Signal[bool]
+	Notice                                       *ui.Signal[*Toast]
+	Dialog                                       *ui.Signal[string]
+	Writing                                      *ui.Signal[bool]
+	Progress                                     *ui.Signal[media.Progress]
+	Report                                       *ui.Signal[*media.Report]
+	cancel                                       context.CancelFunc
+}
+
+func New(s config.Settings, path, version string, c *applemusic.Client, update func(func())) *Model {
+	m := &Model{
+		Checking:    ui.NewSignal(false),
+		Storefront:  ui.NewSignal("-"),
+		update:      update,
+		fetch:       c.Fetch,
+		validate:    c.Validate,
+		path:        path,
+		Version:     version,
+		URL:         ui.NewSignal(""),
+		Region:      ui.NewSignal(s.Region),
+		Locale:      ui.NewSignal(s.Locale),
+		Format:      ui.NewSignal(s.Format),
+		Template:    ui.NewSignal(s.Template),
+		Rename:      ui.NewSignal(s.Rename),
+		Download:    ui.NewSignal(s.Download),
+		Clear:       ui.NewSignal(s.Clear),
+		SkipConfirm: ui.NewSignal(s.SkipConfirm),
+		Language:    ui.NewSignal(s.Language),
+		Theme:       ui.NewSignal(s.Theme),
+		User:        ui.NewSignal(s.MediaUserToken),
+		Precision:   ui.NewSignal(s.Precision),
+		Fields:      map[string]*ui.Signal[bool]{},
+		Columns:     map[string]*ui.Signal[bool]{},
+		Files:       ui.NewSignalFunc([]media.File(nil), func(a, b []media.File) bool { return false }),
+		Album:       ui.NewSignal[*applemusic.Album](nil),
+		Cover:       ui.NewSignal[*ui.Bitmap](nil),
+		Selected:    ui.NewSignal(""),
+		SortKey:     ui.NewSignal(""),
+		Desc:        ui.NewSignal(false),
+		Preview:     ui.NewSignal(true),
+		Settings:    ui.NewSignal(false),
+		Fetching:    ui.NewSignal(false),
+		Importing:   ui.NewSignal(false),
+		Notice:      ui.NewSignal[*Toast](nil),
+		Dialog:      ui.NewSignal(""),
+		Writing:     ui.NewSignal(false),
+		Progress:    ui.NewSignal(media.Progress{}),
+		Report:      ui.NewSignal[*media.Report](nil),
+	}
+	for _, k := range config.Fields {
+		m.Fields[k] = ui.NewSignal(s.Fields[k])
+	}
+	for _, k := range config.Columns {
+		m.Columns[k] = ui.NewSignal(s.Columns[k])
+	}
+	m.Slots = ui.NewMemoFunc(func() []media.Slot { return media.Match(m.Files.Get(), m.Album.Get()) }, func(a, b []media.Slot) bool { return false })
+	return m
+}
+
+func (m *Model) snapshot() config.Settings {
+	s := config.Settings{
+		Theme:          m.Theme.Peek(),
+		Language:       m.Language.Peek(),
+		Precision:      m.Precision.Peek(),
+		MediaUserToken: m.User.Peek(),
+		Region:         m.Region.Peek(),
+		Locale:         m.Locale.Peek(),
+		Template:       m.Template.Peek(),
+		Format:         m.Format.Peek(),
+		Rename:         m.Rename.Peek(),
+		Download:       m.Download.Peek(),
+		Clear:          m.Clear.Peek(),
+		SkipConfirm:    m.SkipConfirm.Peek(),
+		Fields:         map[string]bool{},
+		Columns:        map[string]bool{},
+	}
+	for k, v := range m.Fields {
+		s.Fields[k] = v.Peek()
+	}
+	for k, v := range m.Columns {
+		s.Columns[k] = v.Peek()
+	}
+	return s
+}
+
+func (m *Model) save() {
+	if m.path != "" && config.Save(m.path, m.snapshot()) != nil {
+		m.Notice.Set(&Toast{Key: "saveError"})
+	}
+}
+
+func (m *Model) Import(paths []string) {
+	if m.Importing.Peek() || m.Writing.Peek() || m.Dialog.Peek() != "" || len(paths) == 0 {
+		return
+	}
+	m.Importing.Set(true)
+	go func() {
+		files, err := media.Scan(paths)
+		m.update(func() {
+			m.Importing.Set(false)
+			if err != nil {
+				m.Notice.Set(&Toast{Key: "scanError"})
+			}
+			all := slices.Clone(m.Files.Peek())
+			seen := map[string]int{}
+			for i, f := range all {
+				seen[f.Path] = i
+			}
+			for _, f := range files {
+				if i, ok := seen[f.Path]; ok {
+					f.Checked = all[i].Checked
+					all[i] = f
+				} else {
+					all = append(all, f)
+				}
+			}
+			if len(all) > 0 && m.Selected.Peek() == "" {
+				m.Selected.Set(all[0].Path)
+			}
+			m.SortKey.Set("")
+			m.Files.Set(all)
+		})
+	}()
+}
+
+func (m *Model) Sort(key string) {
+	files := slices.Clone(m.Files.Peek())
+	desc := key == m.SortKey.Peek() && !m.Desc.Peek()
+	media.Sort(files, key, desc)
+	m.SortKey.Set(key)
+	m.Desc.Set(desc)
+	m.Files.Set(files)
+}
+
+func (m *Model) Move(from, to int) {
+	files := slices.Clone(m.Files.Peek())
+	media.Move(files, from, to)
+	m.SortKey.Set("")
+	m.Files.Set(files)
+}
+
+func (m *Model) Check(index int, checked bool) {
+	files := slices.Clone(m.Files.Peek())
+	for i := range files {
+		if index < 0 || i == index {
+			files[i].Checked = checked
+		}
+	}
+	m.Files.Set(files)
+}
+
+func (m *Model) Count() int {
+	n := 0
+	for _, s := range m.Slots.Get() {
+		if s.File.Checked && s.Track != nil {
+			n++
+		}
+	}
+	return n
+}
+
+func (m *Model) Current() media.Slot {
+	path := m.Selected.Get()
+	for _, s := range m.Slots.Get() {
+		if s.File.Path == path {
+			return s
+		}
+	}
+	return media.Slot{}
+}
+
+func (m *Model) Filename(force bool) string {
+	slot := m.Current()
+	if slot.File.Path == "" {
+		return ""
+	}
+	if (force || m.Rename.Get()) && slot.Track != nil {
+		name, err := media.Filename(m.Template.Get(), m.Album.Get(), slot)
+		if err != nil {
+			return m.tr("invalidTemplate")
+		}
+		return name
+	}
+	return filepath.Base(slot.File.Path)
+}
+
+func (m *Model) release() {
+	m.jpeg = nil
+	m.Cover.Set(nil)
+	m.Album.Set(nil)
+}
+
+func (m *Model) Fetch() {
+	if m.Checking.Peek() || m.Fetching.Peek() || m.Writing.Peek() {
+		return
+	}
+	r := applemusic.Request{URL: m.URL.Peek(), Region: m.Region.Peek(), Locale: m.Locale.Peek(), User: m.User.Peek()}
+	m.Fetching.Set(true)
+	var previous *applemusic.Album
+	var cached []byte
+	var thumbnail *ui.Bitmap
+	if _, id, err := applemusic.ParseURL(r.URL); err == nil && m.Album.Peek() != nil && m.Album.Peek().ID == id {
+		previous = m.Album.Peek()
+		cached = m.jpeg
+		thumbnail = m.Cover.Peek()
+	}
+	m.release()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		defer cancel()
+		a, err := m.fetch(ctx, r)
+		var data []byte
+		var img *ui.Bitmap
+		var coverErr error
+		if err == nil && a == previous && thumbnail != nil {
+			data, img = cached, thumbnail
+		} else if err == nil {
+			data, coverErr = media.DownloadCover(ctx, a.Artwork)
+			if len(data) > 0 {
+				img, coverErr = ui.DecodeBitmapScaled(data, 640)
+				if coverErr != nil {
+					data = nil
+					img = nil
+				}
+			}
+		}
+		m.update(func() {
+			m.Fetching.Set(false)
+			if err != nil {
+				key := "requestError"
+				if errors.Is(err, applemusic.ErrLink) {
+					key = "linkError"
+				} else if errors.Is(err, applemusic.ErrAuth) {
+					key = "authError"
+				}
+				m.Notice.Set(&Toast{Key: key})
+				return
+			}
+			m.Album.Set(a)
+			m.jpeg = data
+			m.Cover.Set(img)
+			key := "fetched"
+			if a.Storefront == "" {
+				key = "basic"
+			}
+			if coverErr != nil {
+				key = "coverError"
+			}
+			m.Notice.Set(&Toast{key, strings.Join([]string{a.ID, a.Name, a.Artist}, " · ")})
+		})
+	}()
+}
+
+func (m *Model) batch() media.Batch {
+	return media.Batch{Files: m.Files.Peek(), Album: m.Album.Peek(), Settings: m.snapshot(), Cover: m.jpeg}
+}
+
+func (m *Model) RequestWrite() {
+	if m.Checking.Peek() || m.Fetching.Peek() || m.Importing.Peek() || m.Writing.Peek() || m.Count() == 0 {
+		return
+	}
+	if m.SkipConfirm.Peek() {
+		m.Confirm(false)
+	} else {
+		m.Dialog.Set("confirm")
+	}
+}
+
+func (m *Model) Confirm(skip bool) {
+	if m.Writing.Peek() || m.Count() == 0 {
+		return
+	}
+	if skip {
+		m.SkipConfirm.Set(true)
+		m.save()
+	}
+	b := m.batch()
+	ctx, cancel := context.WithCancel(context.Background())
+	m.cancel = cancel
+	m.Progress.Set(media.Progress{Total: len(b.Files)})
+	m.Report.Set(nil)
+	m.Writing.Set(true)
+	m.Dialog.Set("write")
+	go func() {
+		defer cancel()
+		r := b.Write(ctx, func(p media.Progress) { m.update(func() { m.Progress.Set(p) }) })
+		files := slices.Clone(b.Files)
+		for i, item := range r.Items {
+			if !item.Published {
+				continue
+			}
+			path := filepath.Join(filepath.Dir(item.Source), item.Target)
+			refreshed, err := media.Scan([]string{path})
+			if err == nil && len(refreshed) == 1 {
+				files[i] = refreshed[0]
+			} else {
+				files[i].Path = path
+				files[i].Checked = false
+			}
+		}
+		m.update(func() {
+			for i, f := range b.Files {
+				if m.Selected.Peek() == f.Path {
+					m.Selected.Set(files[i].Path)
+					break
+				}
+			}
+			m.Files.Set(files)
+			m.release()
+			m.cancel = nil
+			m.Report.Set(&r)
+			m.Writing.Set(false)
+		})
+	}()
+}
+
+func (m *Model) Cancel() {
+	if m.cancel != nil {
+		m.cancel()
+	}
+}

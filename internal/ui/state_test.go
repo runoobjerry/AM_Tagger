@@ -1,0 +1,184 @@
+package ui
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"am-tagger/internal/applemusic"
+	"am-tagger/internal/config"
+)
+
+func mounted(t *testing.T) (*Model, *ui.Tester, func()) {
+	queue := make(chan func())
+	m := New(config.Defaults(), filepath.Join(t.TempDir(), "config.yaml"), "0.1.0", applemusic.NewClient(""), func(fn func()) { queue <- fn })
+	tt := ui.NewTester(m.View, 1280, 800)
+	t.Cleanup(func() {
+		defer tt.Close()
+		tt.Frame()
+		if len(tt.Untracked())+len(tt.StaticEffects())+len(tt.OwnedWrites())+len(tt.StoreWrites()) > 0 {
+			t.Errorf("untracked %v static %v owned %v store %v", tt.Untracked(), tt.StaticEffects(), tt.OwnedWrites(), tt.StoreWrites())
+		}
+	})
+	return m, tt, func() {
+		select {
+		case fn := <-queue:
+			fn()
+			tt.Frame()
+		case <-time.After(10 * time.Second):
+			t.Fatal("no UI callback")
+		}
+	}
+}
+
+func tracks(t *testing.T, m *Model, step func()) {
+	raw, err := os.ReadFile("../../testdata/silence.m4a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"2.m4a", "10.m4a", "1.m4a"} {
+		if err = os.WriteFile(filepath.Join(dir, n), raw, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.Import([]string{dir})
+	step()
+	m.Album.Set(&applemusic.Album{Tracks: []applemusic.Track{{Title: "A", Number: 1}, {Title: "B", Number: 2}, {Title: "C", Number: 3}}})
+}
+
+func TestWorkspace(t *testing.T) {
+	m, tt, step := mounted(t)
+	tracks(t, m, step)
+	m.Sort("track")
+	m.Sort("filename")
+	m.Sort("filename")
+	if !m.Desc.Peek() || m.Files.Peek()[0].Values["filename"] != "10.m4a" {
+		t.Fatal("sort")
+	}
+	m.Move(2, 1)
+	m.Check(0, false)
+	m.Rename.Set(true)
+	m.Template.Set("{title}")
+	if m.Filename(false) != "B.m4a" || m.Count() != 2 {
+		t.Fatal(m.Filename(false))
+	}
+	m.Fields["title"].Set(false)
+	m.Columns["year"].Set(true)
+	tt.Frame()
+	if m.snapshot().Fields["title"] || !m.snapshot().Columns["year"] {
+		t.Fatal("options")
+	}
+	m.Preview.Set(false)
+	tt.Frame()
+	if _, ok := tt.Find(m.tr("open")); !ok {
+		t.Fatal("no preview control")
+	}
+	m.Preview.Set(true)
+	for _, key := range []string{"fields", "template", "confirm"} {
+		m.Dialog.Set(key)
+		tt.Frame()
+		m.Dialog.Set("")
+		tt.Frame()
+	}
+}
+
+func TestEditLinkDropsAlbum(t *testing.T) {
+	m, tt, step := mounted(t)
+	tracks(t, m, step)
+	tt.Frame()
+	if err := tt.Click(m.tr("url")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("https://music.apple.com/us/album/2")
+	tt.Frame()
+	if m.Count() != 0 || m.Album.Peek() != nil {
+		t.Fatal("stale preview")
+	}
+}
+
+func TestFetch(t *testing.T) {
+	m, tt, step := mounted(t)
+	for _, key := range []string{"fetched", "basic", "linkError"} {
+		calls := 0
+		m.fetch = func(context.Context, applemusic.Request) (*applemusic.Album, error) {
+			calls++
+			if key == "linkError" {
+				return nil, applemusic.ErrLink
+			}
+			a := &applemusic.Album{ID: "123", Name: "Test", Artist: "Singer"}
+			if key == "fetched" {
+				a.Storefront = "jp"
+			}
+			return a, nil
+		}
+		m.Fetch()
+		m.Fetch()
+		tt.Frame()
+		if _, ok := tt.Find(m.tr("fetching")); !ok || !m.Fetching.Peek() {
+			t.Fatal("fetching")
+		}
+		step()
+		n := m.Notice.Peek()
+		if n.Key != key || calls != 1 || m.Fetching.Peek() || key != "linkError" && n.Detail != "123 · Test · Singer" {
+			t.Fatal(n)
+		}
+		if _, ok := tt.Find(m.tr("fetching")); ok {
+			t.Fatal("still loading")
+		}
+	}
+}
+
+func TestWrite(t *testing.T) {
+	m, tt, step := mounted(t)
+	tracks(t, m, step)
+	m.RequestWrite()
+	tt.Frame()
+	if m.Dialog.Peek() != "confirm" {
+		t.Fatal("no confirmation")
+	}
+	m.Confirm(true)
+	tt.Frame()
+	if !m.Writing.Peek() || m.Dialog.Peek() != "write" {
+		t.Fatal("no progress")
+	}
+	m.Dialog.Set("")
+	tt.Frame()
+	if m.Dialog.Peek() != "write" {
+		t.Fatal("dismissed")
+	}
+	step()
+	m.Cancel()
+	for m.Writing.Peek() {
+		step()
+	}
+	if m.Report.Peek().Skipped < 1 {
+		t.Fatal("no cancellation")
+	}
+	m.Dialog.Set("")
+	tt.Frame()
+	if err := os.Remove(m.Files.Peek()[2].Path); err != nil {
+		t.Fatal(err)
+	}
+	m.Album.Set(&applemusic.Album{Tracks: []applemusic.Track{{Title: "A"}, {Title: "B"}, {Title: "C"}}})
+	m.RequestWrite()
+	if !m.Writing.Peek() {
+		t.Fatal("skip confirm")
+	}
+	for m.Writing.Peek() {
+		step()
+	}
+	if m.Report.Peek().Failed != 1 || m.Report.Peek().Success != 2 || m.Progress.Peek().Done != 3 {
+		t.Fatal(m.Report.Peek())
+	}
+	if _, ok := tt.Find(m.tr("result")); !ok {
+		t.Fatal("no result")
+	}
+}
