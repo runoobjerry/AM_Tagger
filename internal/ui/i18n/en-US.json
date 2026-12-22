@@ -18,6 +18,7 @@
   "files": "Files",
   "chooseFiles": "Import files",
   "chooseFolder": "Import folders",
+  "clearFiles": "Clear list",
   "columns": "Columns",
   "open": "Open preview",
   "close": "Close",

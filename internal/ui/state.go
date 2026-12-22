@@ -188,6 +188,16 @@ func (m *Model) Check(index int, checked bool) {
 	m.Files.Set(files)
 }
 
+func (m *Model) ClearFiles() {
+	if m.Importing.Peek() || m.Writing.Peek() {
+		return
+	}
+	m.Selected.Set("")
+	m.SortKey.Set("")
+	m.Desc.Set(false)
+	m.Files.Set(nil)
+}
+
 func (m *Model) Count() int {
 	n := 0
 	for _, s := range m.Slots.Get() {

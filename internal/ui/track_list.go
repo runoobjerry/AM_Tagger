@@ -47,6 +47,9 @@ func (m *Model) table() {
 				ui.Box().Style(s.Width(1), s.Height(s.Fill), s.Background(s.Palette.Border))
 				action(m.tr("chooseFolder"), lucide.FolderOpen(), groupItem, func() { m.pick(true) }).Disabled(m.Importing)
 			})
+			tool(m.tr("clearFiles"), lucide.Trash2(), m.ClearFiles).Disabled(func() bool {
+				return len(m.Files.Get()) == 0 || m.Importing.Get() || m.Writing.Get()
+			})
 			columns := ui.NewSignal(false)
 			menu := tool(m.tr("columns"), lucide.Columns3(), func() { columns.Set(true) })
 			ui.Popover(menu, columns, func(panel ui.Element) {

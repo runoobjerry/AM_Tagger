@@ -18,6 +18,7 @@
   "files": "文件列表",
   "chooseFiles": "导入文件",
   "chooseFolder": "导入文件夹",
+  "clearFiles": "清空列表",
   "columns": "显示列",
   "open": "展开预览",
   "close": "关闭",

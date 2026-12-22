@@ -77,3 +77,24 @@ func TestWorkspaceControls(t *testing.T) {
 		t.Fatal("escape changed selection")
 	}
 }
+
+func TestClearFilesButton(t *testing.T) {
+	m, tt, step := mounted(t)
+	tracks(t, m, step)
+	m.Sort("filename")
+	m.Sort("filename")
+	tt.Frame()
+	if err := tt.Click(m.tr("clearFiles")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(m.Files.Peek()) != 0 || m.Selected.Peek() != "" || m.SortKey.Peek() != "" || m.Desc.Peek() {
+		t.Fatalf("expected cleared file state, got files=%d selected=%q sort=%q desc=%v", len(m.Files.Peek()), m.Selected.Peek(), m.SortKey.Peek(), m.Desc.Peek())
+	}
+	if m.Album.Peek() == nil {
+		t.Fatal("clearing files dropped fetched album")
+	}
+	if _, ok := tt.Find(m.tr("empty")); !ok {
+		t.Fatal("missing empty state after clearing files")
+	}
+}
