@@ -11,6 +11,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"am-tagger/internal/ui/kit"
 	"am-tagger/internal/ui/lucide"
 )
 
@@ -53,12 +54,7 @@ func (m *Model) View() {
 		}
 	})
 	m.feedback(ctx)
-	deny := ui.NewSignal(0)
 	ui.Watch(m.Dialog.Get, func(current, last string) {
-		if current == "" && last == "write" && m.Writing.Peek() {
-			m.Dialog.Set("write")
-			deny.Set(deny.Peek() + 1)
-		}
 		if (last == "settings") != (current == "settings") {
 			m.Storefront.Set("-")
 		}
@@ -70,7 +66,7 @@ func (m *Model) View() {
 				m.workspace()
 			})
 		})
-		m.modals(deny)
+		m.modals()
 	})
 }
 
@@ -85,66 +81,70 @@ func (m *Model) titleBar(ctx *ui.Context) {
 		}
 		return s.Of(s.Height(h), s.Padding(0, b.Right+12, 0, 12), s.Justify(s.Start))
 	})).Children(func() {
-		ui.Text("AM Tagger").Style(textBody, textMedium, tonePrimary, textEllipsis)
+		ui.Text("AM Tagger").Style(kit.TextBody, kit.TextMedium, kit.TonePrimary, kit.TextEllipsis)
 	})
 }
 
 func (m *Model) workspace() {
-	ui.Column().Style(card, s.Width(s.Fill)).Children(func() {
-		ui.Row().Style(row, s.Width(s.Fill)).Children(func() {
-			ui.Box().Style(grow, s.Basis(0)).Children(func() {
-				ui.TextInput(m.URL).Placeholder(m.tr("url")).OnChange(m.release).OnSubmit(m.Fetch).Label(m.tr("url")).Style(field, s.Width(s.Fill), s.Height(controlHeightLG), s.Padding(0, 12, 0, 38), s.Radius(radius)).Disabled(m.Fetching)
-				ui.Icon(lucide.Link2()).Style(s.Position(s.Absolute), s.Left(12), s.Top(11), s.Size(18), toneSecondary)
-			})
-			ui.PrimaryButton("").Label(func() string {
-				if m.Fetching.Get() {
-					return m.tr("fetching")
-				}
-				return m.tr("fetch")
-			}).Style(primary, largeButton).Disabled(func() bool { return m.Fetching.Get() || m.Checking.Get() }).OnClick(m.Fetch).Children(func() {
-				ui.Show(m.Fetching, func() { ui.Spinner().Style(s.Size(16), s.TextColor(s.Palette.AccentText)); ui.Text(m.tr("fetching")) }, func() { ui.Icon(lucide.CloudDownload()).Style(s.Size(16)); ui.Text(m.tr("fetch")) })
-			})
+	ui.Column().Style(kit.Card, s.Width(s.Fill)).Children(func() {
+		ui.Row().Style(kit.Row, s.Width(s.Fill)).Children(func() {
+			kit.Input(m.URL, kit.InputProps{
+				Large:       true,
+				Prefix:      lucide.Link2(),
+				Placeholder: m.tr("url"),
+				Label:       m.tr("url"),
+				Disabled:    m.Fetching.Get,
+				OnChange:    m.release,
+				OnSubmit:    m.Fetch,
+			}).Style(kit.Grow, s.Basis(0))
+			kit.LoadingButton(m.tr("fetch"), m.tr("fetching"), lucide.CloudDownload(), m.Fetching.Get, m.Fetch).
+				Style(kit.LargeButton).
+				Disabled(func() bool { return m.Fetching.Get() || m.Checking.Get() })
 			writeLabel := func() string { return fmt.Sprintf("%s (%d)", m.tr("write"), m.Count()) }
 			writeDisabled := func() bool { return m.Count() == 0 || m.Importing.Get() || m.Fetching.Get() || m.Checking.Get() }
-			groupSegment := s.Of(button, largeButton, s.Height(s.Fill), s.Radius(0), s.BorderWidth(0), s.Background(s.Transparent),
-				s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed)))
-			ui.Row().Role(ui.RoleGroup).Style(s.Height(controlHeightLG), s.Align(s.Stretch), s.NoShrink(true), s.Radius(radius),
-				s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface), s.Overflow(s.Clip),
-				s.Hover(s.BorderColor(borderHover)), colorMotion).Children(func() {
-				ui.ButtonBase().Label(writeLabel).Style(groupSegment).Disabled(writeDisabled).OnClick(m.RequestWrite).Children(func() {
-					ui.Icon(lucide.Save()).Style(s.Size(16))
-					ui.Text(writeLabel)
-				})
-				ui.Box().Style(s.Width(1), s.Height(s.Fill), s.NoShrink(true), s.Background(s.Palette.Border))
-				ui.ButtonBase().Label(m.tr("editFields")).Tooltip(m.tr("editFields")).Style(groupSegment, s.Width(controlHeightLG), s.Padding(0)).OnClick(func() { m.Dialog.Set("fields") }).Children(func() {
-					ui.Icon(lucide.Tags()).Style(s.Size(16))
-				})
-			})
+			kit.ButtonGroup(true,
+				kit.GroupItem(writeLabel, lucide.Save(), m.RequestWrite).Disabled(writeDisabled),
+				kit.GroupIcon(m.tr("editFields"), lucide.Tags(), func() { m.Dialog.Set("fields") }),
+			)
 		})
-		ui.Row().Style(row, s.Width(s.Fill)).Children(func() {
-			ui.Text(m.tr("region")).Style(textCaption, toneSecondary)
-			selectField(m.Region, []string{"sg", "us", "cn", "hk", "tw", "jp", "kr", "gb", "ca", "au", "de", "fr", "it", "es", "in", "br", "mx", "nz", "my", "th", "id", "ph", "vn"}, strings.ToUpper).Style(s.MinWidth(74)).Disabled(m.Fetching).OnChange(m.regionChanged)
-			ui.Text(m.tr("locale")).Style(textCaption, toneSecondary)
-			selectField(m.Locale, []string{"zh-Hans-CN", "zh-Hant-TW", "en-US", "ja-JP", "ko-KR", "fr-FR", "de-DE", "es-ES", "it-IT", "pt-BR"}, nil).Style(s.MinWidth(124)).Disabled(m.Fetching).OnChange(m.regionChanged)
-			separator()
-			ui.Row().Style(row, s.Gap(2)).Children(func() {
-				checkbox(m.Rename, m.tr("rename")).OnChange(m.save)
-				tool(m.tr("template"), lucide.Settings2(), func() { m.Dialog.Set("template") })
+		ui.Row().Style(kit.Row, s.Width(s.Fill)).Children(func() {
+			ui.Text(m.tr("region")).Style(kit.TextCaption, kit.ToneSecondary)
+			kit.Select(m.Region, []string{"sg", "us", "cn", "hk", "tw", "jp", "kr", "gb", "ca", "au", "de", "fr", "it", "es", "in", "br", "mx", "nz", "my", "th", "id", "ph", "vn"}, strings.ToUpper).Style(s.MinWidth(74)).Disabled(m.Fetching).OnChange(m.regionChanged)
+			ui.Text(m.tr("locale")).Style(kit.TextCaption, kit.ToneSecondary)
+			kit.Select(m.Locale, []string{"zh-Hans-CN", "zh-Hant-TW", "en-US", "ja-JP", "ko-KR", "fr-FR", "de-DE", "es-ES", "it-IT", "pt-BR"}, nil).Style(s.MinWidth(124)).Disabled(m.Fetching).OnChange(m.regionChanged)
+			kit.Separator()
+			ui.Row().Style(kit.Row, s.Gap(2)).Children(func() {
+				kit.Checkbox(m.Rename, m.tr("rename")).OnChange(m.save)
+				kit.IconButton(m.tr("template"), lucide.Settings2(), func() { m.Dialog.Set("template") })
 			})
-			separator()
-			checkbox(m.Download, m.tr("download")).OnChange(m.save)
-			selectField(m.Format, []string{"lrc", "ttml", "txt"}, m.tr).Style(s.MinWidth(140)).OnChange(m.save)
-			ui.Box().Style(grow)
-			tool(m.tr("settings"), lucide.Settings(), func() { m.Dialog.Set("settings") })
+			kit.Separator()
+			kit.Checkbox(m.Download, m.tr("download")).OnChange(m.save)
+			kit.Select(m.Format, []string{"lrc", "ttml", "txt"}, m.tr).Style(s.MinWidth(140)).OnChange(m.save)
+			ui.Box().Style(kit.Grow)
+			kit.IconButton(m.tr("settings"), lucide.Settings(), func() { m.Dialog.Set("settings") })
 		})
 	})
-	ui.Row().Style(grow, s.Width(s.Fill), s.Gap(12)).Children(func() {
+	ui.Row().Style(kit.Grow, s.Width(s.Fill), s.Gap(12)).Children(func() {
 		m.table()
 		ui.Show(m.Preview, m.preview)
 	})
 }
 
-func separator() {
-	ui.Box().Style(s.Width(1), s.Height(20), s.Background(borderSubtle), s.MarginX(9))
-}
 func (m *Model) regionChanged() { m.release(); m.save() }
+
+func (m *Model) feedback(ctx *ui.Context) {
+	ctx.SetTooltipStyle(kit.TooltipStyle)
+	toasts := kit.MountToastHost(ctx, func() string {
+		_ = m.Language.Get()
+		return m.tr("close")
+	})
+	ui.Watch(m.Notice.Get, func(n, _ *Toast) {
+		if n != nil {
+			toasts.Push(kit.ToastItem{
+				ID:     n.Key,
+				Title:  m.trf(n.Key, n.Args),
+				Detail: n.Detail,
+			})
+		}
+	})
+}
