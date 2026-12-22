@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
@@ -27,6 +28,7 @@ type Artwork struct {
 
 type Album struct {
 	ID, Name, Artist, Date, UPC, Label, Copyright, Storefront string
+	CreditsUnavailable                                        bool
 	Artwork                                                   Artwork
 	Tracks                                                    []Track
 }
@@ -44,7 +46,7 @@ var ErrLink = errors.New("invalid Apple Music album URL")
 
 func ParseURL(link string) (string, string, error) {
 	u, err := url.Parse(strings.TrimSpace(link))
-	if err != nil || u.Scheme != "https" || u.Host != "music.apple.com" || u.User != nil {
+	if err != nil || u.Scheme != "https" || (u.Host != "music.apple.com" && u.Host != "beta.music.apple.com") || u.User != nil {
 		return "", "", ErrLink
 	}
 	m := albumPath.FindStringSubmatch(u.Path)
@@ -75,30 +77,51 @@ func (c *Client) Fetch(ctx context.Context, r Request) (*Album, error) {
 	c.generation++
 	gen := c.generation
 	c.mu.Unlock()
-	token, err := c.public(ctx)
-	if err != nil {
+	if _, err := c.public(ctx); err != nil {
 		return nil, err
 	}
-	home := c.storefront(ctx, token, r.User)
-	var local, us, sub resource
+	var home string
+	var local, en, sub resource
+	var reuseLocal, creditsUnavailable, subFailed bool
 	group, gctx := errgroup.WithContext(ctx)
 	group.Go(func() error {
 		var err error
-		local, err = c.catalog(gctx, token, "", r.Region, r.Locale, id)
+		local, err = c.catalog(gctx, "", r.Region, r.Locale, id)
 		return err
 	})
 	group.Go(func() error {
-		var err error
-		us, err = c.catalog(gctx, token, "", "us", "en-US", id)
-		return err
+		loc, err := c.englishLocale(gctx, r.Region)
+		if err != nil {
+			creditsUnavailable = true
+			return nil
+		}
+		if strings.EqualFold(r.Locale, loc.tag) || (r.Locale == "" && loc.isDefault) {
+			reuseLocal = true
+			return nil
+		}
+		result, err := c.catalog(gctx, "", r.Region, loc.tag, id)
+		if err != nil {
+			creditsUnavailable = true
+			return nil
+		}
+		en = result
+		return nil
 	})
-	if home != "" {
+	if strings.TrimSpace(r.User) != "" {
 		group.Go(func() error {
-			result, err := c.catalog(gctx, token, r.User, home, "", id)
+			sf := c.storefront(gctx, r.User, false)
+			if sf == "" {
+				return nil
+			}
+			result, err := c.catalog(gctx, r.User, sf, "", id)
 			if err == nil {
+				home = sf
 				sub = result
 			} else {
-				home = ""
+				if errors.Is(err, statusError(http.StatusUnauthorized)) || errors.Is(err, statusError(http.StatusForbidden)) {
+					c.clearStorefront(r.User)
+				}
+				subFailed = true
 			}
 			return nil
 		})
@@ -109,13 +132,19 @@ func (c *Client) Fetch(ctx context.Context, r Request) (*Album, error) {
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	album := merge(local, us, sub)
-	album.Storefront = home
-	c.mu.Lock()
-	if gen == c.generation {
-		c.last = &entry{r, c.now().Add(10 * time.Minute), album}
+	if reuseLocal {
+		en = local
 	}
-	c.mu.Unlock()
+	album := merge(local, en, sub)
+	album.Storefront = home
+	album.CreditsUnavailable = creditsUnavailable
+	if !creditsUnavailable && !subFailed {
+		c.mu.Lock()
+		if gen == c.generation {
+			c.last = &entry{r, c.now().Add(10 * time.Minute), album}
+		}
+		c.mu.Unlock()
+	}
 	return album, nil
 }
 
@@ -135,7 +164,7 @@ type resource struct {
 	Relationships map[string]collection
 }
 
-func (c *Client) catalog(ctx context.Context, token, user, sf, locale, id string) (resource, error) {
+func (c *Client) catalog(ctx context.Context, user, sf, locale, id string) (resource, error) {
 	q := url.Values{}
 	if locale != "" {
 		q.Set("l", locale)
@@ -149,7 +178,7 @@ func (c *Client) catalog(ctx context.Context, token, user, sf, locale, id string
 	var album resource
 	var tracks collection
 	for page := 0; ; page++ {
-		b, err := c.get(ctx, address, token, user)
+		b, err := c.apiGet(ctx, address, user)
 		if err != nil {
 			return resource{}, err
 		}
@@ -184,6 +213,65 @@ func (c *Client) catalog(ctx context.Context, token, user, sf, locale, id string
 	return album, nil
 }
 
+func isEnglishTag(tag string) bool {
+	return strings.EqualFold(tag, "en") || strings.HasPrefix(strings.ToLower(tag), "en-")
+}
+
+func (c *Client) englishLocale(ctx context.Context, sf string) (storefrontLocale, error) {
+	c.mu.Lock()
+	if loc, ok := c.locales[sf]; ok {
+		c.mu.Unlock()
+		return loc, nil
+	}
+	c.mu.Unlock()
+	b, err := c.apiGet(ctx, c.api+"/v1/storefronts/"+sf, "")
+	if err != nil {
+		return storefrontLocale{}, err
+	}
+	var res struct {
+		Data []struct {
+			Attributes struct {
+				DefaultLanguageTag    string   `json:"defaultLanguageTag"`
+				SupportedLanguageTags []string `json:"supportedLanguageTags"`
+			} `json:"attributes"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(b, &res) != nil || len(res.Data) == 0 {
+		return storefrontLocale{}, ErrRequest
+	}
+	attrs := res.Data[0].Attributes
+	var found storefrontLocale
+	if isEnglishTag(attrs.DefaultLanguageTag) {
+		found = storefrontLocale{tag: attrs.DefaultLanguageTag, isDefault: true}
+	} else {
+		for _, tag := range attrs.SupportedLanguageTags {
+			if isEnglishTag(tag) {
+				found = storefrontLocale{tag: tag}
+				break
+			}
+		}
+	}
+	if found.tag == "" {
+		return storefrontLocale{}, ErrRequest
+	}
+	c.mu.Lock()
+	if c.locales == nil {
+		c.locales = map[string]storefrontLocale{}
+	}
+	c.locales[sf] = found
+	c.mu.Unlock()
+	return found, nil
+}
+
+func firstGenre(genres []string) string {
+	for _, g := range genres {
+		if g = strings.TrimSpace(g); g != "" {
+			return g
+		}
+	}
+	return ""
+}
+
 func artists(song resource) []resource {
 	var all []resource
 	for _, group := range song.Relationships["credits"].Data {
@@ -192,7 +280,7 @@ func artists(song resource) []resource {
 	return all
 }
 
-func merge(local, us, sub resource) *Album {
+func merge(local, en, sub resource) *Album {
 	a := local.Attributes
 	out := &Album{
 		ID:        local.ID,
@@ -205,7 +293,7 @@ func merge(local, us, sub resource) *Album {
 		Artwork:   a.Artwork,
 	}
 	english := map[string]resource{}
-	for _, s := range us.Relationships["tracks"].Data {
+	for _, s := range en.Relationships["tracks"].Data {
 		english[s.ID] = s
 	}
 	lyrics := map[string]Lyrics{}
@@ -226,7 +314,7 @@ func merge(local, us, sub resource) *Album {
 			Title:    b.Name,
 			Artist:   b.ArtistName,
 			Composer: b.ComposerName,
-			Genre:    strings.Join(b.GenreNames, ", "),
+			Genre:    firstGenre(b.GenreNames),
 			Date:     b.ReleaseDate,
 			ISRC:     b.ISRC,
 			Disc:     max(1, b.DiscNumber),
@@ -238,20 +326,22 @@ func merge(local, us, sub resource) *Album {
 			totals[t.Disc]++
 			discs = max(discs, t.Disc)
 		}
-		names := map[string]string{}
-		for _, p := range artists(s) {
-			names[p.ID] = p.Attributes.Name
-		}
-		for _, p := range artists(english[s.ID]) {
-			name := names[p.ID]
-			if name == "" {
-				name = p.Attributes.Name
+		if len(english) > 0 {
+			names := map[string]string{}
+			for _, p := range artists(s) {
+				names[p.ID] = p.Attributes.Name
 			}
-			for _, role := range p.Attributes.RoleNames {
-				if role == "" || strings.EqualFold(role, "Composer") || strings.EqualFold(role, "Lyrics") || slices.Contains(t.Credits[role], name) {
-					continue
+			for _, p := range artists(english[s.ID]) {
+				name := names[p.ID]
+				if name == "" {
+					name = p.Attributes.Name
 				}
-				t.Credits[role] = append(t.Credits[role], name)
+				for _, role := range p.Attributes.RoleNames {
+					if role == "" || strings.EqualFold(role, "Composer") || strings.EqualFold(role, "Lyrics") || slices.Contains(t.Credits[role], name) {
+						continue
+					}
+					t.Credits[role] = append(t.Credits[role], name)
+				}
 			}
 		}
 		out.Tracks = append(out.Tracks, t)

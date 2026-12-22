@@ -34,6 +34,9 @@ func TestLinks(t *testing.T) {
 	if _, _, err := ParseURL("https://music.apple.com.example/sg/album/1"); err == nil {
 		t.Fatal("host")
 	}
+	if sf, id, err := ParseURL("https://beta.music.apple.com/cn/album/test/123"); err != nil || sf != "cn" || id != "123" {
+		t.Fatal(sf, id, err)
+	}
 }
 
 func TestAuth(t *testing.T) {
@@ -52,11 +55,11 @@ func TestAuth(t *testing.T) {
 			} else {
 				fmt.Fprint(w, "eyJ0eXAiABC.fake.sig")
 			}
-		case "/v1/storefronts/us":
+		case "/v1/me/storefront":
 			if strings.Contains(r.Header.Get("Authorization"), "eyJh") {
 				w.WriteHeader(401)
+				return
 			}
-		case "/v1/me/storefront":
 			if r.Header.Get("Media-User-Token") == fake {
 				http.Error(w, fake, 403)
 				return
@@ -81,11 +84,11 @@ func TestAuth(t *testing.T) {
 	c = NewClient(dir)
 	c.web = server.URL
 	c.api = server.URL
-	if v, err := c.public(ctx); v != "eyJ0eXAiABC.fake.sig" || err != nil || scripts.Load() != 2 {
-		t.Fatal(err)
+	if v, err := c.public(ctx); v != "eyJhABC.fake.sig" || err != nil || scripts.Load() != 1 {
+		t.Fatal(v, err, scripts.Load())
 	}
-	if sf, err := c.Validate(ctx, "fiction"); sf != "jp" || err != nil {
-		t.Fatal(err)
+	if sf, err := c.Validate(ctx, "fiction"); sf != "jp" || err != nil || scripts.Load() != 2 {
+		t.Fatal(sf, err, scripts.Load())
 	}
 	if sf, err := c.Validate(ctx, fake); sf != "" || err != nil {
 		t.Fatal("downgrade")
@@ -99,14 +102,17 @@ func TestAuth(t *testing.T) {
 }
 
 func TestFetch(t *testing.T) {
-	var calls atomic.Int32
+	var calls, meCalls, sfCalls atomic.Int32
 	barrier := make(chan struct{})
 	started := make(chan struct{}, 3)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/v1/storefronts/us":
+		case "/v1/storefronts/sg":
+			sfCalls.Add(1)
+			fmt.Fprint(w, `{"data":[{"id":"sg","attributes":{"defaultLanguageTag":"en-GB","supportedLanguageTags":["en-GB","zh-Hans-CN"]}}]}`)
 			return
 		case "/v1/me/storefront":
+			meCalls.Add(1)
 			fmt.Fprint(w, `{"data":[{"id":"jp"}]}`)
 			return
 		}
@@ -123,16 +129,15 @@ func TestFetch(t *testing.T) {
 		case <-r.Context().Done():
 			return
 		}
-		name, person := "Record", "Singer"
+		name, person, roles := "Record", "Singer", `"Vocals","Lyrics","Composer","Vocals"`
 		switch {
 		case strings.Contains(r.URL.Path, "/sg/"):
-			if r.URL.Query().Get("l") != "zh-Hans-CN" {
-				t.Error("locale")
-			}
-			name, person = "中文", "歌手"
-		case strings.Contains(r.URL.Path, "/us/"):
-			if r.URL.Query().Get("l") != "en-US" {
-				t.Error("locale")
+			switch r.URL.Query().Get("l") {
+			case "zh-Hans-CN":
+				name, person, roles = "中文", "歌手", `"声乐"`
+			case "en-GB":
+			default:
+				t.Error("locale", r.URL.Query().Get("l"))
 			}
 		case strings.Contains(r.URL.Path, "/jp/"):
 			if r.Header.Get("Media-User-Token") == "" {
@@ -141,12 +146,12 @@ func TestFetch(t *testing.T) {
 			fmt.Fprint(w, `{"data":[{"relationships":{"tracks":{"data":[{"id":"other"},{"id":"42","relationships":{"lyrics":{"data":[{"attributes":{"ttml":"<tt><p>词</p></tt>"}}]}}}]}}}]}`)
 			return
 		default:
-			t.Error("region")
+			t.Error("region", r.URL.Path)
 		}
 		if r.Header.Get("Media-User-Token") != "" {
 			t.Error("unexpected user")
 		}
-		fmt.Fprintf(w, `{"data":[{"id":"1","attributes":{"name":"%[1]s"},"relationships":{"tracks":{"data":[{"id":"42","attributes":{"name":"%[1]s"},"relationships":{"credits":{"data":[{"relationships":{"credit-artists":{"data":[{"id":"9","attributes":{"name":"%[2]s","roleNames":["Vocals","Lyrics","Composer","Vocals"]}}]}}}]}}}]}}}]}`, name, person)
+		fmt.Fprintf(w, `{"data":[{"id":"1","attributes":{"name":"%[1]s"},"relationships":{"tracks":{"data":[{"id":"42","attributes":{"name":"%[1]s","genreNames":["国语流行","音乐"]},"relationships":{"credits":{"data":[{"relationships":{"credit-artists":{"data":[{"id":"9","attributes":{"name":"%[2]s","roleNames":[%[3]s]}}]}}}]}}}]}}}]}`, name, person, roles)
 	}))
 	defer server.Close()
 	now := time.Now()
@@ -161,7 +166,7 @@ func TestFetch(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := a.Tracks[0]
-		if calls.Load() != want || a.Name != "中文" || s.Title != "中文" || len(s.Credits) != 1 || len(s.Credits["Vocals"]) != 1 || s.Credits["Vocals"][0] != "歌手" || s.Lyrics.Text != "词" {
+		if calls.Load() != want || a.Name != "中文" || a.CreditsUnavailable || s.Title != "中文" || s.Genre != "国语流行" || len(s.Credits) != 1 || len(s.Credits["Vocals"]) != 1 || s.Credits["Vocals"][0] != "歌手" || s.Lyrics.Text != "词" {
 			t.Fatal(a, calls.Load())
 		}
 	}
@@ -172,6 +177,9 @@ func TestFetch(t *testing.T) {
 	fetch("1", 6)
 	fetch("2", 9)
 	fetch("1", 12)
+	if meCalls.Load() != 1 || sfCalls.Load() != 1 {
+		t.Fatalf("expected cached storefront and locale lookups, got me=%d sf=%d", meCalls.Load(), sfCalls.Load())
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan error)
@@ -180,5 +188,51 @@ func TestFetch(t *testing.T) {
 	cancel()
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
+	}
+}
+
+func TestFetchCreditsFallback(t *testing.T) {
+	var enCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/storefronts/cn":
+			fmt.Fprint(w, `{"data":[{"id":"cn","attributes":{"defaultLanguageTag":"zh-Hans-CN","supportedLanguageTags":["zh-Hans-CN","en-GB"]}}]}`)
+		case "/v1/catalog/cn/albums/1":
+			if r.URL.Query().Get("l") == "en-GB" {
+				if enCalls.Add(1) == 1 {
+					w.WriteHeader(500)
+					return
+				}
+				fmt.Fprint(w, `{"data":[{"id":"1","attributes":{"name":"Son of Sun"},"relationships":{"tracks":{"data":[{"id":"42","attributes":{"name":"Son of Sun"},"relationships":{"credits":{"data":[{"relationships":{"credit-artists":{"data":[{"id":"9","attributes":{"name":"Singer","roleNames":["Vocals"]}}]}}}]}}}]}}}]}`)
+				return
+			}
+			fmt.Fprint(w, `{"data":[{"id":"1","attributes":{"name":"太阳之子"},"relationships":{"tracks":{"data":[{"id":"42","attributes":{"name":"太阳之子","genreNames":["国语流行","音乐"]},"relationships":{"credits":{"data":[{"relationships":{"credit-artists":{"data":[{"id":"9","attributes":{"name":"歌手","roleNames":["声乐"]}}]}}}]}}}]}}}]}`)
+		default:
+			t.Error("unexpected path", r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	now := time.Now()
+	c := NewClient("")
+	c.api = server.URL
+	c.web = server.URL
+	c.now = func() time.Time { return now }
+	c.token = tokenCache{"fake", now.Add(time.Hour)}
+	req := Request{website + "/cn/album/1", "cn", "zh-Hans-CN", ""}
+	a, err := c.Fetch(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.CreditsUnavailable || a.Name != "太阳之子" || a.Tracks[0].Genre != "国语流行" || len(a.Tracks[0].Credits) != 0 {
+		t.Fatalf("unexpected fallback album: %+v", a)
+	}
+	// Degraded results must not be cached so an immediate retry can recover credits.
+	a, err = c.Fetch(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.CreditsUnavailable || len(a.Tracks[0].Credits["Vocals"]) != 1 || a.Tracks[0].Credits["Vocals"][0] != "歌手" {
+		t.Fatalf("expected recovered credits on retry: %+v", a)
 	}
 }

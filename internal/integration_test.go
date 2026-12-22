@@ -49,7 +49,9 @@ func TestAlbumToDisk(t *testing.T) {
 			fmt.Fprint(w, "eyJ0eXAiTest.fixture.only")
 		case "/v1/me/storefront":
 			fmt.Fprint(w, `{"data":[{"id":"jp"}]}`)
-		case "/v1/catalog/sg/albums/123", "/v1/catalog/us/albums/123":
+		case "/v1/storefronts/sg":
+			fmt.Fprint(w, `{"data":[{"id":"sg","attributes":{"defaultLanguageTag":"en-GB","supportedLanguageTags":["en-GB","zh-Hans-CN"]}}]}`)
+		case "/v1/catalog/sg/albums/123":
 			fmt.Fprint(w, `{"data":[{"id":"123","attributes":{"name":"专辑","artistName":"歌手","artwork":{"url":"https://art.invalid/{w}x{h}.jpg","width":4,"height":3}},"relationships":{"tracks":{"data":[{"id":"1","type":"songs","attributes":{"name":"月光","artistName":"歌手","trackNumber":1,"discNumber":1}}]}}}]}`)
 		case "/v1/catalog/jp/albums/123":
 			fmt.Fprint(w, `{"data":[{"relationships":{"tracks":{"data":[{"id":"1","relationships":{"lyrics":{"data":[{"attributes":{"ttml":"<tt><p begin='2.345'>月光</p></tt>"}}]}}}]}}}]}`)

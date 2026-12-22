@@ -292,6 +292,9 @@ func (m *Model) Fetch() {
 			if a.Storefront == "" {
 				key = "basic"
 			}
+			if a.CreditsUnavailable {
+				key = "creditsError"
+			}
 			if coverErr != nil {
 				key = "coverError"
 			}

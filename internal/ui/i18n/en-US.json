@@ -65,6 +65,7 @@
   "authError": "Authentication failed. Try again later.",
   "fetched": "Metadata loaded",
   "basic": "Basic metadata loaded without a subscription",
+  "creditsError": "Metadata loaded. Credits are unavailable.",
   "coverError": "Metadata loaded. Artwork is unavailable.",
   "on": "On",
   "off": "Off",

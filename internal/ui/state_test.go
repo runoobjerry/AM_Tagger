@@ -106,7 +106,7 @@ func TestEditLinkDropsAlbum(t *testing.T) {
 
 func TestFetch(t *testing.T) {
 	m, tt, step := mounted(t)
-	for _, key := range []string{"fetched", "basic", "linkError"} {
+	for _, key := range []string{"fetched", "basic", "creditsError", "linkError"} {
 		calls := 0
 		m.fetch = func(context.Context, applemusic.Request) (*applemusic.Album, error) {
 			calls++
@@ -114,8 +114,11 @@ func TestFetch(t *testing.T) {
 				return nil, applemusic.ErrLink
 			}
 			a := &applemusic.Album{ID: "123", Name: "Test", Artist: "Singer"}
-			if key == "fetched" {
+			if key == "fetched" || key == "creditsError" {
 				a.Storefront = "jp"
+			}
+			if key == "creditsError" {
+				a.CreditsUnavailable = true
 			}
 			return a, nil
 		}
