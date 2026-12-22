@@ -15,7 +15,10 @@ import (
 	"am-tagger/internal/media"
 )
 
-type Toast struct{ Key, Detail string }
+type Toast struct {
+	Key, Detail string
+	Args        map[string]any
+}
 type Model struct {
 	Checking                                     *ui.Signal[bool]
 	Storefront                                   *ui.Signal[string]
@@ -35,7 +38,7 @@ type Model struct {
 	jpeg                                         []byte
 	Slots                                        *ui.Memo[[]media.Slot]
 	Selected, SortKey                            *ui.Signal[string]
-	Desc, Preview, Settings, Fetching, Importing *ui.Signal[bool]
+	Desc, Preview, Fetching, Importing           *ui.Signal[bool]
 	Notice                                       *ui.Signal[*Toast]
 	Dialog                                       *ui.Signal[string]
 	Writing                                      *ui.Signal[bool]
@@ -75,7 +78,6 @@ func New(s config.Settings, path, version string, c *applemusic.Client, update f
 		SortKey:     ui.NewSignal(""),
 		Desc:        ui.NewSignal(false),
 		Preview:     ui.NewSignal(true),
-		Settings:    ui.NewSignal(false),
 		Fetching:    ui.NewSignal(false),
 		Importing:   ui.NewSignal(false),
 		Notice:      ui.NewSignal[*Toast](nil),
@@ -283,7 +285,7 @@ func (m *Model) Fetch() {
 			if coverErr != nil {
 				key = "coverError"
 			}
-			m.Notice.Set(&Toast{key, strings.Join([]string{a.ID, a.Name, a.Artist}, " · ")})
+			m.Notice.Set(&Toast{Key: key, Detail: strings.Join([]string{a.ID, a.Name, a.Artist}, " · ")})
 		})
 	}()
 }
@@ -347,6 +349,20 @@ func (m *Model) Confirm(skip bool) {
 			m.cancel = nil
 			m.Report.Set(&r)
 			m.Writing.Set(false)
+			if r.Failed == 0 {
+				m.Dialog.Set("")
+				key := "writeDone"
+				if r.Skipped > 0 {
+					key = "writeDoneSkipped"
+				}
+				m.Notice.Set(&Toast{
+					Key: key,
+					Args: map[string]any{
+						"success": r.Success,
+						"skipped": r.Skipped,
+					},
+				})
+			}
 		})
 	}()
 }

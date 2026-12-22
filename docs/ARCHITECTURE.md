@@ -1,6 +1,6 @@
 # AM Tagger 架构
 
-[开发文档索引](README.md) · [UI 设计规范](UI_Design.md) · [开发与发布](DEVELOPMENT.md)
+[开发文档索引](README.md) · [UI 设计与交互指南](UI_DESIGN.md) · [开发与发布](DEVELOPMENT.md)
 
 AM Tagger 使用 Go 和 MyGo 原生 GPU 界面，在 macOS 和 Windows 上按 Apple Music 专辑链接为本地 M4A、MP4 文件打标。写入及重命名都在音频所在目录完成。单曲与音乐视频独立打标、动态封面、无头命令行和在线更新暂未提供。
 
@@ -22,7 +22,7 @@ AM Tagger 使用 Go 和 MyGo 原生 GPU 界面，在 macOS 和 Windows 上按 Ap
 2. 客户端接受 `https://music.apple.com` 专辑链接，从网页脚本提取以 `eyJ` 开头的公开 JWT。缓存令牌通过探针后才能复用，并发刷新由 `singleflight` 合并。通过 `/v1/me/storefront` 查询订阅归属区。订阅令牌缺失或归属区域校验失败时，仍可获取基础元数据和封面。见 [client.go](../internal/applemusic/client.go) 和 [auth.go](../internal/applemusic/auth.go)。
 3. 客户端用 `errgroup` 并发请求目标区、美区和有效订阅的归属区。目标区确定曲目顺序和本地化名称，美区提供英文角色。合并时先按曲目 ID 定位，再按人员 ID 匹配姓名，过滤重复的 `Composer` 和 `Lyrics`。订阅区歌词按曲目 ID 归并。
 4. `media.Match` 过滤专辑中的音乐视频，按列表当前位置配对。取消勾选保留槽位，排序或拖动会改变配对。假设本地有三个文件，专辑有两首歌，取消勾选首行后，第二行仍对应第二首，第三行不参与写入。
-5. 预览和写入共用 `media.Values`、`media.Filename` 和 `Lyrics.Render`。内嵌歌词使用纯文本，外置歌词独立选择 LRC、TTML 或 TXT。LRC 精度由设置页控制。导入、获取、调整顺序和预览均不修改媒体文件。
+5. 预览和写入共用 `media.Values`、`media.Filename` 和 `Lyrics.Render`。内嵌歌词使用纯文本，外置歌词独立选择 LRC、TTML 或 TXT。LRC 精度由「更多设置」弹窗控制。导入、获取、调整顺序和预览均不修改媒体文件。
 
 进程只缓存最近一次专辑请求的结果，有效期为 10 分钟。请求参数包括专辑链接、目标区、元数据语言和订阅令牌。新请求淘汰旧缓存，旧请求晚到时不能覆盖新结果。编辑链接或切换区域、元数据语言会清除原预览。封面使用接口返回的宽高，同一批次复用下载内容。
 
@@ -49,7 +49,7 @@ Artist、Album Artist 和 Composer 按英文逗号或 `&` 拆分为多值。制�
 
 [主视图](../internal/ui/workspace.go) 挂载一次。信号保存交互状态，派生值根据文件队列和专辑生成槽位。后台任务通过 `Window.Update` 在窗口线程提交变更。加载动画只在获取元数据期间挂载。写入弹窗显示实际进度，写入期间点击遮罩不能关闭弹窗。
 
-[设置页](../internal/ui/settings.go) 切换系统、浅色或深色主题。MyGo i18n 读取内嵌的 [简体中文](../internal/ui/i18n/zh-CN.json) 和 [英文](../internal/ui/i18n/en-US.json) 文案。版本号取自 `mygo.App.Version()`，只有空值和 `0.0.0` 使用开发版本号。
+[更多设置弹窗](../internal/ui/settings.go) 切换系统、浅色或深色外观。MyGo i18n 读取内嵌的 [简体中文](../internal/ui/i18n/zh-CN.json) 和 [英文](../internal/ui/i18n/en-US.json) 文案。版本号取自 `mygo.App.Version()`，只有空值和 `0.0.0` 使用开发版本号。
 
 ## 本地数据与隐私
 

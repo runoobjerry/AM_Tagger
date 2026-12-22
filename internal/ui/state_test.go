@@ -162,10 +162,15 @@ func TestWrite(t *testing.T) {
 	if m.Report.Peek().Skipped < 1 {
 		t.Fatal("no cancellation")
 	}
-	m.Dialog.Set("")
-	tt.Frame()
-	if err := os.Remove(m.Files.Peek()[2].Path); err != nil {
-		t.Fatal(err)
+	if m.Dialog.Peek() != "" {
+		t.Fatalf("expected dialog closed on error-free write, got %q", m.Dialog.Peek())
+	}
+	n := m.Notice.Peek()
+	if n == nil || n.Key != "writeDoneSkipped" {
+		t.Fatalf("expected writeDoneSkipped toast, got %+v", n)
+	}
+	if _, ok := tt.Find(m.trf("writeDoneSkipped", n.Args)); !ok {
+		t.Fatal("missing writeDoneSkipped toast text")
 	}
 	m.Album.Set(&applemusic.Album{Tracks: []applemusic.Track{{Title: "A"}, {Title: "B"}, {Title: "C"}}})
 	m.RequestWrite()
@@ -175,10 +180,48 @@ func TestWrite(t *testing.T) {
 	for m.Writing.Peek() {
 		step()
 	}
+	if m.Report.Peek().Failed != 0 || m.Report.Peek().Skipped != 0 || m.Report.Peek().Success != 3 {
+		t.Fatalf("unexpected all-success report: %+v", m.Report.Peek())
+	}
+	if m.Dialog.Peek() != "" {
+		t.Fatalf("expected dialog closed on all-success write, got %q", m.Dialog.Peek())
+	}
+	n = m.Notice.Peek()
+	if n == nil || n.Key != "writeDone" {
+		t.Fatalf("expected writeDone toast, got %+v", n)
+	}
+	if _, ok := tt.Find(m.trf("writeDone", n.Args)); !ok {
+		t.Fatal("missing writeDone toast text")
+	}
+	removed := filepath.Base(m.Files.Peek()[2].Path)
+	kept := filepath.Base(m.Files.Peek()[0].Path)
+	if err := os.Remove(m.Files.Peek()[2].Path); err != nil {
+		t.Fatal(err)
+	}
+	m.Album.Set(&applemusic.Album{Tracks: []applemusic.Track{{Title: "A"}, {Title: "B"}, {Title: "C"}}})
+	m.RequestWrite()
+	for m.Writing.Peek() {
+		step()
+	}
 	if m.Report.Peek().Failed != 1 || m.Report.Peek().Success != 2 || m.Progress.Peek().Done != 3 {
 		t.Fatal(m.Report.Peek())
 	}
-	if _, ok := tt.Find(m.tr("result")); !ok {
-		t.Fatal("no result")
+	if m.Dialog.Peek() != "write" {
+		t.Fatalf("expected error modal to stay open, got %q", m.Dialog.Peek())
+	}
+	if _, ok := tt.Find(m.tr("writeErrorTitle")); !ok {
+		t.Fatal("no error modal title")
+	}
+	if _, ok := tt.Find(m.tr("writeErrorDesc")); !ok {
+		t.Fatal("no error modal description")
+	}
+	if _, ok := tt.Find("[" + removed + "]"); !ok {
+		t.Fatal("missing failed filename in error modal")
+	}
+	if _, ok := tt.Find(m.tr("missing")); !ok {
+		t.Fatal("missing failure reason in error modal")
+	}
+	if _, ok := tt.Find("[" + kept + "]"); ok {
+		t.Fatal("unexpected succeeded filename in error modal")
 	}
 }

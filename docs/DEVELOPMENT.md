@@ -92,7 +92,7 @@ Windows 发布包没有代码签名。macOS 应用采用临时签名（ad hoc）
 2. 可选试跑。在 GitHub 仓库的「Actions → Release → Run workflow」选择要构建的分支。工作流读取所选提交中的版本，并上传两个平台的发布包及合并附件 `am-tagger-vX.Y.Z`。
 3. 由维护者为待发布提交创建并推送 `vX.Y.Z` 标签。普通分支推送不会触发工作流。
 4. [Release 工作流](../.github/workflows/release.yml) 校验标签和版本，完成两端测试与组包后生成 `checksums.txt`，将 ZIP、DMG 和校验文件附到同标签的 GitHub Release 草稿。手动试跑的产物可在运行详情的「Artifacts」下载，保留 14 天。
-5. 下载草稿附件并在目标系统校验 SHA-256。确认可以启动、设置页版本正确，并用测试媒体完成一次元数据预览及写入。验收通过后，由维护者发布草稿。
+5. 下载草稿附件并在目标系统校验 SHA-256。确认可以启动、「更多设置」弹窗版本正确，并用测试媒体完成一次元数据预览及写入。验收通过后，由维护者发布草稿。
 
 校验时，将两个发布包和 `checksums.txt` 放在同一目录。macOS 运行 `shasum -a 256 -c checksums.txt`。Windows 运行 `Get-FileHash -Algorithm SHA256 -LiteralPath .\am-tagger-X.Y.Z-windows-amd64.zip`，将结果与校验文件中同名条目比较。
 

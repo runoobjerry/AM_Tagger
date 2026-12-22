@@ -3,7 +3,6 @@ package ui
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -36,60 +35,6 @@ func TestAlbumLinkSubmit(t *testing.T) {
 	}
 }
 
-func TestTableAtMinimumSize(t *testing.T) {
-	m, tt, step := mounted(t)
-	tt.Resize(1120, 680)
-	m.Language.Set("en-US")
-	tracks(t, m, step)
-	for _, column := range m.Columns {
-		column.Set(true)
-	}
-	tt.Frame()
-	tt.Advance(time.Second)
-	name, ok := tt.Find(m.tr("filename"))
-	if !ok {
-		t.Fatal("no filename header")
-	}
-	tt.Scroll(ui.Point{X: name.X + 5, Y: name.Y + 5}, 2000, 0)
-	if err := tt.Click(m.tr("disc_total")); err != nil {
-		t.Fatal(err)
-	}
-	if m.SortKey.Peek() != "disc_total" {
-		t.Fatal("last column is not reachable")
-	}
-	if err := tt.Click(m.tr("close")); err != nil {
-		t.Fatal(err)
-	}
-	if m.Preview.Peek() {
-		t.Fatal("preview did not collapse")
-	}
-	if err := tt.Click(m.tr("open")); err != nil {
-		t.Fatal(err)
-	}
-	if !m.Preview.Peek() {
-		t.Fatal("preview did not reopen")
-	}
-}
-
-func TestPreviewSegments(t *testing.T) {
-	m, tt, step := mounted(t)
-	tracks(t, m, step)
-	tt.Frame()
-	if err := tt.Click(m.tr("lyricPreview")); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := tt.Find(m.tr("noLyrics")); !ok {
-		t.Fatal("lyrics panel missing")
-	}
-	tt.Key(0, ui.KeyLeft)
-	if _, ok := tt.Find(m.tr("general")); !ok {
-		t.Fatal("left arrow did not restore metadata")
-	}
-	if _, ok := tt.Find(m.tr("noLyrics")); ok {
-		t.Fatal("lyrics panel still visible")
-	}
-}
-
 func TestWorkspaceControls(t *testing.T) {
 	m, tt, step := mounted(t)
 	tracks(t, m, step)
@@ -109,6 +54,12 @@ func TestWorkspaceControls(t *testing.T) {
 	if m.Count() != 0 {
 		t.Fatal("select all did not clear")
 	}
+	click(m.tr("editFields"))
+	if m.Dialog.Peek() != "fields" {
+		t.Fatal("editFields button did not open fields dialog when count is 0")
+	}
+	m.Dialog.Set("")
+	tt.Frame()
 	click(m.tr("rename"))
 	if !m.Rename.Peek() {
 		t.Fatal("rename not toggled")

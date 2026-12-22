@@ -41,7 +41,17 @@ func main() {
 		}
 		var win *mygo.Window
 		m := ui.New(settings, path, version, client, func(fn func()) { win.Update(fn) })
-		win = mygo.NewWindow(mygo.WindowOptions{Title: "AM Tagger", Width: 1280, Height: 800, MinWidth: 1120, MinHeight: 680, Content: native.View(m.View)})
+		win = mygo.NewWindow(mygo.WindowOptions{
+			Title:           "AM Tagger",
+			Width:           1280,
+			Height:          800,
+			MinWidth:        1120,
+			MinHeight:       680,
+			TitleBarStyle:   mygo.TitleBarHidden,
+			TitleBarHeight:  32,
+			BackgroundColor: "light-dark(#f8f8f8, #000000)",
+			Content:         native.View(m.View),
+		})
 		win.OnClose(func(e *mygo.CloseEvent) {
 			if m.Writing.Peek() {
 				e.PreventDefault()

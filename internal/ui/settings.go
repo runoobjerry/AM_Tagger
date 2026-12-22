@@ -5,11 +5,14 @@ import (
 	"slices"
 	"time"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"am-tagger/internal/ui/lucide"
 )
+
+const repoURL = "https://github.com/runoobjerry/AM_Tagger"
 
 func (m *Model) Verify(token string) {
 	if m.Checking.Peek() || m.Fetching.Peek() {
@@ -23,7 +26,7 @@ func (m *Model) Verify(token string) {
 		m.update(func() {
 			m.Checking.Set(false)
 			if err != nil {
-				m.Notice.Set(&Toast{Key: "validateError"})
+				m.Storefront.Set("!")
 				return
 			}
 			m.Storefront.Set(sf)
@@ -31,48 +34,60 @@ func (m *Model) Verify(token string) {
 				m.release()
 			}
 			m.User.Set(token)
-			key := "verified"
-			if sf == "" {
-				key = "invalid"
-			}
-			m.Notice.Set(&Toast{key, sf})
 			m.save()
 		})
 	}()
 }
 
-func (m *Model) settings() {
-	ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Gap(16), s.Padding(16)).Children(func() {
-		section := s.Of(card, s.Width(660), s.Gap(14), s.Padding(20))
-		ui.Text(m.tr("settings")).Style(s.Width(660), s.FontSize(30), s.FontWeight(700), s.LetterSpacing(-0.6))
-		ui.Column().Style(section).Children(func() {
-
-			option := func(icon *ui.SVG, label string, control func()) {
+func (m *Model) settings(close func()) {
+	ui.Row().Style(row, s.Width(s.Fill)).Children(func() {
+		sectionTitle(lucide.Settings(), m.tr("settings"))
+		ui.Box().Style(grow)
+		tool(m.tr("close"), lucide.X(), close)
+	})
+	group := func(icon *ui.SVG, title string, body func()) {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 				ui.Row().Style(row, s.Width(s.Fill)).Children(func() {
-					ui.Icon(icon).Style(s.Size(17), s.TextColor(s.Palette.TextMuted))
-					ui.Text(m.tr(label)).Style(grow, s.FontSize(13.5), s.FontWeight(500))
-					control()
+					ui.Icon(icon).Style(s.Size(16), toneSecondary)
+					ui.Text(title).Style(textSubtitle)
 				})
-			}
+				ui.Divider().Style(s.Background(borderSubtle))
+			})
+			body()
+		})
+	}
+	item := func(label, desc string, control func()) {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(16)).Children(func() {
+			ui.Column().Style(grow, s.Gap(2)).Children(func() {
+				ui.Text(label).Style(textBody, textMedium)
+				ui.Text(desc).Style(textCaption, toneSecondary)
+			})
+			control()
+		})
+	}
+	ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(520), s.Gap(24)).Children(func() {
+		group(lucide.Settings2(), m.tr("general"), func() {
 			themes := []string{"system", "light", "dark"}
 			theme := ui.NewSignal(max(0, slices.Index(themes, m.Theme.Peek())))
-			option(lucide.Palette(), "theme", func() {
-				segmented(theme, false, m.tr("system"), m.tr("light"), m.tr("dark")).OnChange(func() { m.Theme.Set(themes[theme.Peek()]); m.Notice.Set(&Toast{Key: "saved"}); m.save() })
+			item(m.tr("theme"), m.tr("themeDesc"), func() {
+				segmented(theme, false, m.tr("system"), m.tr("light"), m.tr("dark")).OnChange(func() { m.Theme.Set(themes[theme.Peek()]); m.save() })
 			})
-			option(lucide.Languages(), "language", func() {
+			item(m.tr("language"), m.tr("languageDesc"), func() {
 				selectField(m.Language, []string{"zh-CN", "en-US"}, func(v string) string {
 					if v == "zh-CN" {
 						return "简体中文"
 					}
 					return "English"
-				}).Style(s.Width(155)).OnChange(func() { m.Notice.Set(&Toast{Key: "saved"}); m.save() })
+				}).Style(s.Width(160)).OnChange(m.save)
 			})
-			option(lucide.Clock3(), "precision", func() {
-				p := ui.NewSignal("00:00.00")
+			item(m.tr("precision"), m.tr("precisionDesc"), func() {
+				initial := "00:00.00"
 				if m.Precision.Peek() == 3 {
-					p.Set("00:00.000")
+					initial = "00:00.000"
 				}
-				selectField(p, []string{"00:00.00", "00:00.000"}, nil).Style(s.Width(155)).OnChange(func() {
+				p := ui.NewSignal(initial)
+				selectField(p, []string{"00:00.00", "00:00.000"}, nil).Style(s.Width(160)).OnChange(func() {
 					precision := 2
 					if p.Peek() == "00:00.000" {
 						precision = 3
@@ -82,38 +97,53 @@ func (m *Model) settings() {
 				})
 			})
 		})
-		ui.Column().Style(section).Children(func() {
-			sectionTitle(lucide.KeyRound(), m.tr("subscription"))
+		group(lucide.KeyRound(), m.tr("token"), func() {
 			token := ui.NewSignal(m.User.Peek())
-			ui.Row().Style(row, s.Width(s.Fill)).Children(func() {
-				ui.TextInput(token).Password(true).Placeholder("mediaUserToken").Style(field, grow).Disabled(m.Checking)
-				ui.PrimaryButton(func() string {
-					if m.Checking.Get() {
-						return m.tr("checking")
-					}
-					return m.tr("verify")
-				}).Style(primary).Disabled(func() bool { return m.Checking.Get() || m.Fetching.Get() }).OnClick(func() { m.Verify(token.Peek()) })
-			})
-			ui.Show(func() bool { return m.Storefront.Get() != "-" }, func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+				ui.Text("mediaUserToken").Style(textBody, textMedium)
+				ui.Row().Style(row, s.Width(s.Fill)).Children(func() {
+					ui.TextInput(token).Password(true).Style(field, grow).Disabled(m.Checking)
+					ui.PrimaryButton(func() string {
+						if m.Checking.Get() {
+							return m.tr("checking")
+						}
+						return m.tr("verify")
+					}).Style(primary).Disabled(func() bool { return m.Checking.Get() || m.Fetching.Get() }).OnClick(func() { m.Verify(token.Peek()) })
+				})
 				ui.Text(func() string {
-					if sf := m.Storefront.Get(); sf != "" {
+					switch sf := m.Storefront.Get(); sf {
+					case "-":
+						return m.tr("tokenHint")
+					case "!":
+						return m.tr("validateError")
+					case "":
+						return m.tr("invalid")
+					default:
 						return m.tr("verified") + " · " + sf
 					}
-					return m.tr("invalid")
-				}).Style(muted, s.When(func() bool { return m.Storefront.Get() != "" }, s.TextColor(s.Palette.Success)))
+				}).Style(
+					textCaption,
+					toneSecondary,
+					s.When(func() bool {
+						sf := m.Storefront.Get()
+						return sf != "-" && sf != "!" && sf != ""
+					}, toneSuccess),
+					s.When(func() bool {
+						sf := m.Storefront.Get()
+						return sf == "!" || sf == ""
+					}, toneDanger),
+				)
 			})
-			ui.Text(m.tr("tokenHint")).Style(muted)
-			ui.Text(m.tr("folder")+" · "+m.path).Style(muted, ellipsis, s.Width(s.Fill), s.MinWidth(0)).Tooltip(m.path)
 		})
-		ui.Column().Style(section).Children(func() {
+		group(lucide.Info(), m.tr("about"), func() {
 			ui.Row().Style(row, s.Gap(12), s.Width(s.Fill)).Children(func() {
 				appMark()
-				ui.Column().Style(grow, s.Gap(3)).Children(func() {
-					ui.Text(m.tr("about") + " AM Tagger").Style(heading)
-					ui.Text(m.tr("stack")).Style(muted)
+				ui.Column().Style(grow, s.Gap(2)).Children(func() {
+					ui.Text("AM Tagger").Style(textBody, textMedium)
+					ui.Text(m.tr("stack")).Style(textCaption, toneSecondary)
 				})
-				tool(m.tr("licenses"), lucide.Info(), func() { m.Dialog.Set("licenses") })
-				ui.Text(m.Version).Style(caption, s.Background(s.Palette.Background), s.Radius(99), s.Padding(5, 10))
+				tool("GitHub", lucide.Github(), func() { _ = mygo.Shell.OpenExternal(repoURL) })
+				ui.Text(m.Version).Style(textCaption, textStrong, toneSecondary, s.Background(fillTertiary), s.Radius(99), s.Padding(5, 10))
 			})
 		})
 	})

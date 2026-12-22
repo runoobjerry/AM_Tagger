@@ -25,16 +25,17 @@ func (m *Model) preview() {
 	tab := ui.NewSignal(0)
 	ui.Column().Style(card, s.Width(340), s.NoShrink(true), s.Height(s.Fill)).Children(func() {
 		ui.Row().Style(row, s.Width(s.Fill)).Children(func() {
-			name := func() string {
-				if file := m.Filename(false); file != "" {
-					return file
-				}
-				return m.tr("metadata")
-			}
-			ui.Text(name).Style(grow, ellipsis, s.FontSize(15), s.FontWeight(700)).Tooltip(name)
+			ui.Text(m.tr("preview")).Style(grow, textEllipsis, textTitle)
 			tool(m.tr("close"), lucide.X(), func() { m.Preview.Set(false) })
 		})
-		segmented(tab, true, m.tr("preview"), m.tr("lyricPreview"))
+		name := func() string { return m.Filename(false) }
+		ui.Show(func() bool { return name() != "" }, func() {
+			ui.Row().Style(row, s.Width(s.Fill), s.Background(fillTertiary), s.Padding(10), s.Radius(8)).Children(func() {
+				ui.Text(m.tr("filename")).Style(s.Width(88), textCaption, toneSecondary)
+				ui.Text(name).Style(grow, textEllipsis).Tooltip(name)
+			})
+		})
+		segmented(tab, true, m.tr("metadata"), m.tr("lyricPreview"))
 		ui.Dynamic(func() {
 			slot := m.Current()
 			if slot.Track == nil {
@@ -48,8 +49,8 @@ func (m *Model) preview() {
 					key = "unmatched"
 				}
 				ui.Column().Style(grow, s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(12)).Children(func() {
-					ui.Icon(lucide.Disc3()).Style(s.Size(44), s.TextColor(s.Palette.TextMuted), s.Opacity(0.55))
-					ui.Text(m.tr(key)).Style(muted, s.MaxWidth(245), s.TextAlign(s.Center), s.LineHeight(1.5))
+					ui.Icon(lucide.Disc3()).Style(s.Size(44), toneSecondary, s.Opacity(0.55))
+					ui.Text(m.tr(key)).Style(textCaption, toneSecondary, s.MaxWidth(245), s.TextAlign(s.Center), s.LineHeight(1.5))
 				})
 				return
 			}
@@ -59,27 +60,24 @@ func (m *Model) preview() {
 			ui.ScrollView().Style(grow, s.Width(s.Fill), s.Gap(6)).Children(func() {
 				if lyrics {
 					ui.Text(func() string {
-						return m.tr(m.Format.Get()) + " · " + m.tr("lyrics") + " " + m.toggleText(m.Fields["lyrics"].Get())
-					})
-					ui.Text(func() string {
 						text := slot.Track.Lyrics.Render(m.Format.Get(), m.Precision.Get())
 						if text == "" {
 							return m.tr("noLyrics")
 						}
 						return text
-					}).Style(s.Width(s.Fill), s.LineHeight(1.65), s.Padding(12), s.Background(s.Palette.Background), s.Radius(10))
+					}).Style(s.Width(s.Fill), s.LineHeight(1.65), s.Padding(12), s.Background(fillTertiary), s.Radius(10))
 					return
 				}
-				ui.Text(m.tr("general")).Style(caption, s.PaddingY(4))
+				ui.Text(m.tr("general")).Style(textCaption, textStrong, toneSecondary, s.PaddingY(4))
 				values := media.Values(a, slot.Track)
 				entry := func(label, value, key string) {
 					disabled := func() bool { return !m.Fields[key].Get() }
-					ui.Row().Style(row, s.Width(s.Fill), s.Background(s.Palette.Background), s.Padding(10), s.Radius(8), s.When(disabled, s.Opacity(0.45))).Children(func() {
-						ui.Text(label).Style(s.Width(88), muted, s.Strikethrough(disabled))
+					ui.Row().Style(row, s.Width(s.Fill), s.Background(fillTertiary), s.Padding(10), s.Radius(8), s.When(disabled, s.Opacity(0.45))).Children(func() {
+						ui.Text(label).Style(s.Width(88), textCaption, toneSecondary)
 						if value == "" {
 							value = "—"
 						}
-						ui.Text(value).Style(grow, s.Strikethrough(disabled))
+						ui.Text(value).Style(grow)
 						if key == "cover" && img != nil {
 							ui.Image(img).Style(s.Size(68), s.Radius(8)).OnClick(func() { m.Dialog.Set("cover") })
 						}
@@ -96,7 +94,7 @@ func (m *Model) preview() {
 					}
 				}
 				if len(slot.Track.Credits)+len(slot.Track.Lyrics.Writers) > 0 {
-					ui.Text(m.tr("credits")).Style(caption, s.Padding(10, 0, 4, 0))
+					ui.Text(m.tr("credits")).Style(textCaption, textStrong, toneSecondary, s.Padding(10, 0, 4, 0))
 				}
 				for _, role := range slices.Sorted(maps.Keys(slot.Track.Credits)) {
 					entry(role, strings.Join(slot.Track.Credits[role], ", "), "credits")

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -17,7 +18,10 @@ func TestSettings(t *testing.T) {
 		}
 		tt.Advance(time.Second)
 	}
-	click("设置")
+	click("更多设置")
+	if m.Dialog.Peek() != "settings" {
+		t.Fatal("settings dialog did not open")
+	}
 	click("深色")
 	click("简体中文")
 	click("English")
@@ -26,25 +30,48 @@ func TestSettings(t *testing.T) {
 	}
 	click("00:00.00")
 	click("00:00.000")
+	if m.Notice.Peek() != nil {
+		t.Fatalf("unexpected toast on general settings change: %+v", m.Notice.Peek())
+	}
 	got, err := config.Load(m.path)
 	if err != nil || got.Theme != "dark" || got.Language != "en-US" || got.Precision != 3 || m.Precision.Peek() != 3 {
 		t.Fatal("settings mismatch", err)
 	}
 	m.validate = func(_ context.Context, token string) (string, error) {
-		if token == "fiction" {
+		switch token {
+		case "fiction":
 			return "sg", nil
+		case "err":
+			return "", errors.New("network")
+		default:
+			return "", nil
 		}
-		return "", nil
+	}
+	m.Verify("err")
+	step()
+	if m.Storefront.Peek() != "!" || m.Notice.Peek() != nil {
+		t.Fatal("validate error state mismatch")
+	}
+	if _, ok := tt.Find(m.tr("validateError")); !ok {
+		t.Fatal("missing inline validate error text")
 	}
 	for token, region := range map[string]string{"fiction": "sg", "bad": ""} {
 		m.Verify(token)
 		step()
-		if m.Storefront.Peek() != region || m.Checking.Peek() {
+		if m.Storefront.Peek() != region || m.Checking.Peek() || m.Notice.Peek() != nil {
 			t.Fatal("verification")
 		}
 		s, err := config.Load(m.path)
 		if err != nil || s.MediaUserToken != token {
 			t.Fatal("persistence", err)
 		}
+	}
+	click(m.tr("close"))
+	if m.Dialog.Peek() != "" || m.Storefront.Peek() != "-" {
+		t.Fatal("settings dialog did not close or reset token hint")
+	}
+	click(m.tr("settings"))
+	if _, ok := tt.Find(m.tr("tokenHint")); !ok {
+		t.Fatal("default token hint not restored after reopening")
 	}
 }
