@@ -53,9 +53,11 @@ func (m *Model) View() {
 		}
 	})
 	m.feedback(ctx)
+	deny := ui.NewSignal(0)
 	ui.Watch(m.Dialog.Get, func(current, last string) {
 		if current == "" && last == "write" && m.Writing.Peek() {
 			m.Dialog.Set("write")
+			deny.Set(deny.Peek() + 1)
 		}
 		if (last == "settings") != (current == "settings") {
 			m.Storefront.Set("-")
@@ -68,7 +70,7 @@ func (m *Model) View() {
 				m.workspace()
 			})
 		})
-		m.modals()
+		m.modals(deny)
 	})
 }
 

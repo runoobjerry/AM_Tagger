@@ -39,6 +39,7 @@ AM Tagger 主界面骨架已稳定，当前处于细节打磨阶段。本文档�
 | --- | --- |
 | [theme.go](../internal/ui/theme.go) | 明暗主题 Token、表面/填充/边框层级、正交排版预设（字级 / 语义色 / 修饰）与区块标题 |
 | [controls.go](../internal/ui/controls.go) | 控件尺寸/圆角/过渡常量，及按钮、输入框、复选框、下拉选择、浮层封装 |
+| [toast.go](../internal/ui/toast.go) | 堆叠卡片式 Toast 宿主、悬停/聚焦展开与收敛动效封装 |
 | [segmented.go](../internal/ui/segmented.go) | 基于 `ui.SegmentedBase` 的分段切换控件 |
 | [workspace.go](../internal/ui/workspace.go) | 根视图、标题栏、顶部操作与快速设置卡片、i18n 与主题挂载 |
 | [track_list.go](../internal/ui/track_list.go) | 左侧文件列表卡片、导入按钮组、显示列 Popover、表头排序与拖拽调序 |

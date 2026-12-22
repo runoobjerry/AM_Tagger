@@ -25,9 +25,46 @@ const (
 var (
 	placeholder   = s.LightDark(s.Hex("#b0b0b0"), s.Hex("#6b6b6b"))
 	easeOut       = ui.CubicBezier(.215, .61, .355, 1)
+	softEase      = ui.CubicBezier(.32, .72, 0, 1)
+	modalExitEase = ui.CubicBezier(.4, 0, 1, 1)
+	modalDenyEase = ui.CubicBezier(.36, .66, .04, 1)
 	controlMotion = ui.Animation{Duration: 150 * time.Millisecond, Ease: easeOut}
 	colorMotion   = ui.Animate(&ui.Transition{Colors: true, Animation: controlMotion})
-	buttonMotion  = ui.Animate(&ui.Transition{Colors: true, Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.CubicBezier(.32, .72, 0, 1)}})
+	buttonMotion  = ui.Animate(&ui.Transition{Colors: true, Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: softEase}})
+	modalBackdrop = s.Of(
+		s.Padding(24),
+		s.Background(s.RGBA(0, 0, 0, 0.4)),
+		s.Enter(s.Opacity(0)),
+		s.Exit(s.Opacity(0)),
+		ui.Animate(&ui.Transition{
+			Opacity:      true,
+			Animation:    ui.Animation{Duration: 180 * time.Millisecond, Ease: softEase},
+			ExitDuration: 120 * time.Millisecond,
+			ExitEase:     modalExitEase,
+		}),
+	)
+	modalPanel = s.Of(
+		s.Width(550), s.Gap(14), s.Padding(16),
+		s.Background(elevated), s.Radius(radiusLG), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: s.RGBA(0, 0, 0, 0.25)}),
+		s.Enter(s.Opacity(0), s.Scale(.97)),
+		s.Exit(s.Opacity(0), s.Scale(.98)),
+		ui.Animate(&ui.Transition{
+			Opacity:      true,
+			Pose:         true,
+			Animation:    ui.Animation{Duration: 220 * time.Millisecond, Ease: softEase},
+			ExitDuration: 120 * time.Millisecond,
+			ExitEase:     modalExitEase,
+		}),
+	)
+	modalDenyKeyframes = []ui.Keyframe{
+		{At: 0, Value: 0},
+		{At: 56 * time.Millisecond, Value: -5, Ease: modalDenyEase},
+		{At: 112 * time.Millisecond, Value: 5, Ease: modalDenyEase},
+		{At: 168 * time.Millisecond, Value: -3, Ease: modalDenyEase},
+		{At: 224 * time.Millisecond, Value: 2, Ease: modalDenyEase},
+		{At: 280 * time.Millisecond, Value: 0, Ease: modalDenyEase},
+	}
 	button        = s.Of(s.Height(controlHeight), s.Padding(0, 14), s.Gap(6), s.Radius(radius), textBody, textMedium,
 		s.Cursor(s.CursorPointer), s.BorderWidth(1), s.BorderColor(s.Transparent), tonePrimary, buttonMotion)
 	largeButton = s.Of(s.Height(controlHeightLG), s.PaddingX(16), s.Radius(radius))
@@ -125,24 +162,5 @@ func selectField(selected *ui.Signal[string], options []string, name func(string
 
 func (m *Model) feedback(ctx *ui.Context) {
 	ctx.SetTooltipStyle(s.Of(popup, s.Padding(4, 8), s.Radius(radiusSM), s.MaxWidth(320), textCaption, toneSecondary))
-	ui.ToastViewportBase(func(v ui.Element) {
-		v.Style(s.Position(s.Absolute), s.Bottom(16), s.Right(16), s.Gap(8))
-	}, func(t ui.ToastParts) {
-		t.Root.Style(popup, s.Width(360), s.Radius(radiusLG), s.Direction(s.Horizontal), s.Gap(12), s.Padding(12, 16))
-		ui.Icon(lucide.Info()).Style(s.Size(18))
-		ui.Column().Style(grow, s.Gap(4)).Children(func() {
-			ui.Text(t.Title).Style(textBody, textMedium, s.Width(s.Fill))
-			if t.Description != "" {
-				ui.Text(t.Description).Style(s.Width(s.Fill), textBody, s.LineHeight(1.5), toneSecondary)
-			}
-		})
-		t.CloseButton().Label(m.tr("close")).Style(s.Size(20), s.Radius(6), s.Cursor(s.CursorPointer),
-			toneSecondary, s.Hover(s.Background(fillSecondary), tonePrimary), buttonMotion).
-			Children(func() { ui.Icon(lucide.X()).Style(s.Size(14)) })
-	})
-	ui.Watch(m.Notice.Get, func(n, _ *Toast) {
-		if n != nil {
-			ctx.AddToast(ui.Toast{ID: n.Key, Title: m.trf(n.Key, n.Args), Description: n.Detail})
-		}
-	})
+	m.toastHost(ctx)
 }

@@ -14,10 +14,45 @@ import (
 	"am-tagger/internal/ui/lucide"
 )
 
-func (m *Model) modals() {
+var modalKinds = []string{"settings", "fields", "template", "confirm", "write", "cover"}
+
+func modalFor(item *ui.Signal[string], kinds []string, refuse func(kind string) bool, fn func(kind string, panel ui.Element)) {
+	opens := make(map[string]*ui.Signal[bool], len(kinds))
+	for _, k := range kinds {
+		open := ui.NewSignal(item.Peek() == k)
+		opens[k] = open
+		ui.Watch(open.Get, func(on, _ bool) {
+			if !on && item.Peek() == k {
+				if refuse != nil && refuse(k) {
+					open.Set(true)
+					return
+				}
+				item.Set("")
+			}
+		})
+		ui.DialogBase(open, func(backdrop, panel ui.Element) {
+			backdrop.Style(modalBackdrop)
+			panel.Style(modalPanel)
+			fn(k, panel)
+		})
+	}
+	ui.Watch(item.Get, func(current, _ string) {
+		for k, open := range opens {
+			open.Set(k == current)
+		}
+	})
+}
+
+func (m *Model) modals(deny *ui.Signal[int]) {
 	closeDialog := func() { m.Dialog.Set("") }
-	ui.DialogFor(m.Dialog, func(kind string, panel ui.Element) {
-		panel.Style(s.Width(550), s.Gap(14), s.Padding(16), s.Background(elevated), s.Radius(radiusLG), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+	refuse := func(kind string) bool {
+		if kind == "write" && m.Writing.Peek() {
+			deny.Set(deny.Peek() + 1)
+			return true
+		}
+		return false
+	}
+	modalFor(m.Dialog, modalKinds, refuse, func(kind string, panel ui.Element) {
 		switch kind {
 		case "settings":
 			panel.Style(s.Width(640), s.Padding(20), s.Gap(24))
@@ -128,6 +163,15 @@ func (m *Model) modals() {
 			})
 			return
 		case "write":
+			denyX := ui.NewAnimated(0, ui.Animation{})
+			panel.Style(ui.LivePose(ui.AnimatedPose{X: denyX}))
+			seen := deny.Peek()
+			ui.Watch(deny.Get, func(n, _ int) {
+				if n != seen {
+					seen = n
+					denyX.Play(modalDenyKeyframes)
+				}
+			})
 			ui.Show(m.Writing, func() {
 				sectionTitle(lucide.Save(), m.tr("writing"))
 				ui.ProgressBar(func() float64 { p := m.Progress.Get(); return float64(p.Done) / float64(max(p.Total, 1)) }).Style(s.Width(s.Fill), s.Height(4), s.Radius(2), s.Background(fillTertiary))
