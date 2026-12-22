@@ -43,17 +43,28 @@ type toastEntry struct {
 	focused bool
 }
 
+func (en *toastEntry) stop() {
+	if en.cancel != nil {
+		en.cancel()
+		en.cancel = nil
+	}
+}
+
 type toastLayout struct {
-	depth     int
-	y, scale  float32
-	front     float32
-	collapsed bool
+	y, scale, height float32
+	collapsed        bool
+}
+
+type toastStackState struct {
+	total float32
+	items map[*toastEntry]toastLayout
 }
 
 type toastHost struct {
 	ctx      *ui.Context
 	list     *ui.Signal[[]*toastEntry]
 	expanded *ui.Signal[bool]
+	layout   *ui.Memo[toastStackState]
 	hover    bool
 }
 
@@ -63,12 +74,10 @@ func (m *Model) toastHost(ctx *ui.Context) {
 		list:     ui.NewSignalFunc[[]*toastEntry](nil, nil),
 		expanded: ui.NewSignal(false),
 	}
+	h.layout = ui.NewMemoFunc(h.computeLayout, func(a, b toastStackState) bool { return false })
 	ui.OnCleanup(func() {
 		for _, en := range h.list.Peek() {
-			if en.cancel != nil {
-				en.cancel()
-				en.cancel = nil
-			}
+			en.stop()
 		}
 	})
 
@@ -82,9 +91,8 @@ func (m *Model) toastHost(ctx *ui.Context) {
 				h.timers()
 			})
 		anchor.Children(func() {
-			// Transparent hover bridge covering the collapsed deck or expanded stack (including gaps).
 			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Dynamic(func() s.Attr {
-				return s.Height(h.totalHeight())
+				return s.Height(h.layout.Get().total)
 			}))
 			ui.For(h.shown, func(en *toastEntry) *toastEntry { return en }, func(en *toastEntry) {
 				m.toastCard(h, en)
@@ -104,64 +112,52 @@ func (h *toastHost) shown() []*toastEntry {
 	return l[max(len(l)-toastLimit, 0):]
 }
 
-func (h *toastHost) totalHeight() float32 {
+func (h *toastHost) computeLayout() toastStackState {
 	toasts := h.shown()
 	n := len(toasts)
 	if n == 0 {
-		return 0
-	}
-	if h.expanded.Get() {
-		total := float32(0)
-		for _, en := range toasts {
-			total += en.height.Get()
-		}
-		return total + toastGap*float32(max(n-1, 0))
-	}
-	front := toasts[n-1].height.Get()
-	if front <= 0 {
-		return 0
-	}
-	return front + toastPeek*float32(max(n-1, 0))
-}
-
-func (h *toastHost) layoutFor(target *toastEntry) toastLayout {
-	toasts := h.shown()
-	n := len(toasts)
-	if n == 0 {
-		return toastLayout{scale: 1}
+		return toastStackState{}
 	}
 	expanded := h.expanded.Get()
 	front := toasts[n-1].height.Get()
-	offset := float32(0)
+	items := make(map[*toastEntry]toastLayout, n)
+	var offset float32
 	for k := n - 1; k >= 0; k-- {
 		en := toasts[k]
 		depth := n - 1 - k
-		if en == target {
-			if expanded {
-				return toastLayout{depth: depth, y: offset, scale: 1, front: front}
-			}
+		eh := en.height.Get()
+		if expanded {
+			items[en] = toastLayout{y: offset, scale: 1, height: eh}
+		} else {
 			scale := 1 - 0.05*float32(depth)
-			return toastLayout{
-				depth:     depth,
+			th := eh
+			if depth > 0 && front > 0 {
+				th = front
+			}
+			items[en] = toastLayout{
 				y:         float32(depth)*toastPeek + (1-scale)*front,
 				scale:     scale,
-				front:     front,
+				height:    th,
 				collapsed: depth > 0,
 			}
 		}
-		offset += en.height.Get() + toastGap
+		offset += eh + toastGap
 	}
-	return toastLayout{scale: 1, front: front}
+	var total float32
+	switch {
+	case expanded:
+		total = offset - toastGap
+	case front > 0:
+		total = front + toastPeek*float32(n-1)
+	}
+	return toastStackState{total: total, items: items}
 }
 
 func (h *toastHost) add(id, title, detail string) {
 	list := slices.Clone(h.list.Peek())
 	if i := slices.IndexFunc(list, func(o *toastEntry) bool { return o.id == id }); i >= 0 {
 		en := list[i]
-		if en.cancel != nil {
-			en.cancel()
-			en.cancel = nil
-		}
+		en.stop()
 		en.title.Set(title)
 		en.detail.Set(detail)
 		en.left = toastTimeout
@@ -191,10 +187,7 @@ func (h *toastHost) close(en *toastEntry) {
 	if i < 0 {
 		return
 	}
-	if en.cancel != nil {
-		en.cancel()
-		en.cancel = nil
-	}
+	en.stop()
 	next := slices.Delete(slices.Clone(list), i, i+1)
 	h.list.Set(next)
 	if len(next) == 0 {
@@ -211,8 +204,7 @@ func (h *toastHost) timers() {
 	for _, en := range list {
 		switch {
 		case paused && en.cancel != nil:
-			en.cancel()
-			en.cancel = nil
+			en.stop()
 			en.left = max(en.left-now.Sub(en.since), 0)
 		case !paused && en.cancel == nil:
 			en.since = now
@@ -225,18 +217,18 @@ func (h *toastHost) timers() {
 }
 
 func (m *Model) toastCard(h *toastHost, en *toastEntry) {
-	init := ui.Untrack(func() toastLayout { return h.layoutFor(en) })
-	yAnim := ui.NewAnimated(-init.y, toastStack)
-	scaleAnim := ui.NewAnimated(init.scale, toastStack)
-	initShown := float32(1)
-	if init.collapsed {
-		initShown = 0
-	}
-	contentAnim := ui.NewAnimated(initShown, toastFade)
+	yAnim := ui.NewAnimated(0, toastStack)
+	scaleAnim := ui.NewAnimated(1, toastStack)
+	contentAnim := ui.NewAnimated(1, toastFade)
 	heightAnim := ui.NewAnimated(0, toastSize)
 	heightReady := false
 
-	ui.Watch(func() toastLayout { return h.layoutFor(en) }, func(l, _ toastLayout) {
+	ui.Watch(func() toastLayout {
+		if l, ok := h.layout.Get().items[en]; ok {
+			return l
+		}
+		return toastLayout{scale: 1}
+	}, func(l, _ toastLayout) {
 		yAnim.Set(-l.y)
 		scaleAnim.Set(l.scale)
 		if l.collapsed {
@@ -244,24 +236,14 @@ func (m *Model) toastCard(h *toastHost, en *toastEntry) {
 		} else {
 			contentAnim.Set(1)
 		}
-	})
-	ui.Watch(func() float32 {
-		l := h.layoutFor(en)
-		target := en.height.Get()
-		if l.collapsed && l.front > 0 {
-			target = l.front
+		if l.height > 0 {
+			if !heightReady {
+				heightReady = true
+				heightAnim.Jump(l.height)
+			} else {
+				heightAnim.Set(l.height)
+			}
 		}
-		return target
-	}, func(target, _ float32) {
-		if target <= 0 {
-			return
-		}
-		if !heightReady {
-			heightReady = true
-			heightAnim.Jump(target)
-			return
-		}
-		heightAnim.Set(target)
 	})
 
 	root := ui.Column().Role(ui.RoleStatus).Label(en.title.Get).

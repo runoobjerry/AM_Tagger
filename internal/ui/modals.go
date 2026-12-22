@@ -14,48 +14,13 @@ import (
 	"am-tagger/internal/ui/lucide"
 )
 
-var modalKinds = []string{"settings", "fields", "template", "confirm", "write", "cover"}
-
-func modalFor(item *ui.Signal[string], kinds []string, refuse func(kind string) bool, fn func(kind string, panel ui.Element)) {
-	opens := make(map[string]*ui.Signal[bool], len(kinds))
-	for _, k := range kinds {
-		open := ui.NewSignal(item.Peek() == k)
-		opens[k] = open
-		ui.Watch(open.Get, func(on, _ bool) {
-			if !on && item.Peek() == k {
-				if refuse != nil && refuse(k) {
-					open.Set(true)
-					return
-				}
-				item.Set("")
-			}
-		})
-		ui.DialogBase(open, func(backdrop, panel ui.Element) {
-			backdrop.Style(modalBackdrop)
-			panel.Style(modalPanel)
-			fn(k, panel)
-		})
-	}
-	ui.Watch(item.Get, func(current, _ string) {
-		for k, open := range opens {
-			open.Set(k == current)
-		}
-	})
-}
-
 func (m *Model) modals(deny *ui.Signal[int]) {
 	closeDialog := func() { m.Dialog.Set("") }
-	refuse := func(kind string) bool {
-		if kind == "write" && m.Writing.Peek() {
-			deny.Set(deny.Peek() + 1)
-			return true
-		}
-		return false
-	}
-	modalFor(m.Dialog, modalKinds, refuse, func(kind string, panel ui.Element) {
+	ui.DialogFor(m.Dialog, func(kind string, panel ui.Element) {
+		panel.Style(modalPanel)
 		switch kind {
 		case "settings":
-			panel.Style(s.Width(640), s.Padding(20), s.Gap(24))
+			panel.Style(s.Width(640), s.MaxWidth(640), s.Padding(20), s.Gap(24))
 			m.settings(closeDialog)
 			return
 		case "fields":

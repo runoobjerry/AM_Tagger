@@ -30,23 +30,10 @@ var (
 	modalDenyEase = ui.CubicBezier(.36, .66, .04, 1)
 	controlMotion = ui.Animation{Duration: 150 * time.Millisecond, Ease: easeOut}
 	colorMotion   = ui.Animate(&ui.Transition{Colors: true, Animation: controlMotion})
-	buttonMotion  = ui.Animate(&ui.Transition{Colors: true, Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: softEase}})
-	modalBackdrop = s.Of(
-		s.Padding(24),
-		s.Background(s.RGBA(0, 0, 0, 0.4)),
-		s.Enter(s.Opacity(0)),
-		s.Exit(s.Opacity(0)),
-		ui.Animate(&ui.Transition{
-			Opacity:      true,
-			Animation:    ui.Animation{Duration: 180 * time.Millisecond, Ease: softEase},
-			ExitDuration: 120 * time.Millisecond,
-			ExitEase:     modalExitEase,
-		}),
-	)
-	modalPanel = s.Of(
+	buttonMotion = ui.Animate(&ui.Transition{Colors: true, Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: softEase}})
+	modalPanel   = s.Of(
 		s.Width(550), s.Gap(14), s.Padding(16),
 		s.Background(elevated), s.Radius(radiusLG), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-		s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: s.RGBA(0, 0, 0, 0.25)}),
 		s.Enter(s.Opacity(0), s.Scale(.97)),
 		s.Exit(s.Opacity(0), s.Scale(.98)),
 		ui.Animate(&ui.Transition{
