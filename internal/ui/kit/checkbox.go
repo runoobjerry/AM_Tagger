@@ -22,13 +22,19 @@ func TriCheckbox(state *ui.Signal[ui.CheckState], ariaLabel string) ui.Element {
 	return checkControl(ui.CheckboxStateBase(state), "", ariaLabel, state.Get)
 }
 
+var (
+	checkboxControlStyle = s.Of(s.Gap(8), s.Cursor(s.CursorPointer), TextBody, TonePrimary)
+	checkboxBoxStyle     = s.Of(
+		s.Size(16), s.NoShrink(true), s.Radius(RadiusXS), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Background(s.Palette.Surface), s.TextColor(s.Palette.AccentText), s.Align(s.Center), s.Justify(s.Center),
+		s.GroupHover(s.BorderColor(BorderHover)), ColorMotion,
+	)
+	checkboxCheckedStyle = s.Of(s.Background(Accent), s.BorderColor(Accent), s.GroupHover(s.BorderColor(Accent)))
+)
+
 func checkControl(base ui.Element, text, ariaLabel string, state func() ui.CheckState) ui.Element {
-	return base.Group().Label(ariaLabel).Style(s.Gap(8), s.Cursor(s.CursorPointer), TextBody, TonePrimary).Children(func() {
-		ui.Box().Style(s.Size(16), s.NoShrink(true), s.Radius(RadiusXS), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-			s.Background(s.Palette.Surface), s.TextColor(s.Palette.AccentText), s.Align(s.Center), s.Justify(s.Center),
-			s.GroupHover(s.BorderColor(BorderHover)),
-			s.When(func() bool { return state() != ui.CheckOff }, s.Background(Accent), s.BorderColor(Accent), s.GroupHover(s.BorderColor(Accent))),
-			ColorMotion).Children(func() {
+	return base.Group().Label(ariaLabel).Style(checkboxControlStyle).Children(func() {
+		ui.Box().Style(checkboxBoxStyle, s.When(func() bool { return state() != ui.CheckOff }, checkboxCheckedStyle)).Children(func() {
 			ui.DynamicOn(state, func(v ui.CheckState) {
 				switch v {
 				case ui.CheckOn:

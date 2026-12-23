@@ -101,6 +101,20 @@ func TestAuth(t *testing.T) {
 	}
 }
 
+func TestFindJWTAcrossChunkBoundary(t *testing.T) {
+	const token = "eyJ0eXAiOiJKV1QiLCJhbGciOiJFUzI1NiJ9.payload1234567890.signature1234567890"
+	prefix := strings.Repeat("a", (64<<10)-13) + `"`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, prefix+token+`";var rest=1;`)
+	}))
+	defer server.Close()
+	c := NewClient("")
+	got, err := c.findJWT(t.Context(), server.URL+"/bundle.js")
+	if err != nil || got != token {
+		t.Fatalf("got %q, err %v, want %q", got, err, token)
+	}
+}
+
 func TestFetch(t *testing.T) {
 	var calls, meCalls, sfCalls atomic.Int32
 	barrier := make(chan struct{})

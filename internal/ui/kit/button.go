@@ -24,6 +24,12 @@ var (
 
 	groupSegmentBase = s.Of(buttonBase, s.Height(s.Fill), s.Radius(0), s.BorderWidth(0), s.Background(s.Transparent),
 		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed)))
+	groupSegmentLarge = s.Of(groupSegmentBase, s.PaddingX(16))
+	buttonGroupBase   = s.Of(
+		s.Align(s.Stretch), s.NoShrink(true), s.Radius(Radius),
+		s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface), s.Overflow(s.Clip),
+		s.Hover(s.BorderColor(BorderHover)), ColorMotion,
+	)
 )
 
 // PrimaryButton renders a primary-emphasis action button.
@@ -116,18 +122,13 @@ func GroupIcon(label string, icon *ui.SVG, onClick func()) ButtonGroupItem {
 // ButtonGroup renders adjacent bordered button segments separated by 1px dividers.
 func ButtonGroup(large bool, items ...ButtonGroupItem) ui.Element {
 	h := float32(ControlHeight)
-	var segPad s.Attr
+	seg := groupSegmentBase
 	if large {
 		h = ControlHeightLG
-		segPad = s.PaddingX(16)
+		seg = groupSegmentLarge
 	}
-	seg := s.Of(groupSegmentBase, segPad)
 
-	group := ui.Row().Role(ui.RoleGroup).Style(
-		s.Height(h), s.Align(s.Stretch), s.NoShrink(true), s.Radius(Radius),
-		s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface), s.Overflow(s.Clip),
-		s.Hover(s.BorderColor(BorderHover)), ColorMotion,
-	)
+	group := ui.Row().Role(ui.RoleGroup).Style(buttonGroupBase, s.Height(h))
 	group.Children(func() {
 		for i, item := range items {
 			if i > 0 {

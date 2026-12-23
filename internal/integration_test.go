@@ -36,11 +36,14 @@ func (l localTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func TestAlbumToDisk(t *testing.T) {
-	var cover bytes.Buffer
-	if err := jpeg.Encode(&cover, image.NewRGBA(image.Rect(0, 0, 4, 3)), nil); err != nil {
+	var previewCover, fullCover bytes.Buffer
+	if err := jpeg.Encode(&previewCover, image.NewRGBA(image.Rect(0, 0, 4, 3)), nil); err != nil {
 		t.Fatal(err)
 	}
-	var downloads atomic.Int32
+	if err := jpeg.Encode(&fullCover, image.NewRGBA(image.Rect(0, 0, 8, 6)), nil); err != nil {
+		t.Fatal(err)
+	}
+	var previewDownloads, fullDownloads atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/us/browse":
@@ -52,12 +55,15 @@ func TestAlbumToDisk(t *testing.T) {
 		case "/v1/storefronts/sg":
 			fmt.Fprint(w, `{"data":[{"id":"sg","attributes":{"defaultLanguageTag":"en-GB","supportedLanguageTags":["en-GB","zh-Hans-CN"]}}]}`)
 		case "/v1/catalog/sg/albums/123":
-			fmt.Fprint(w, `{"data":[{"id":"123","attributes":{"name":"专辑","artistName":"歌手","artwork":{"url":"https://art.invalid/{w}x{h}.jpg","width":4,"height":3}},"relationships":{"tracks":{"data":[{"id":"1","type":"songs","attributes":{"name":"月光","artistName":"歌手","trackNumber":1,"discNumber":1}}]}}}]}`)
+			fmt.Fprint(w, `{"data":[{"id":"123","attributes":{"name":"专辑","artistName":"歌手","artwork":{"url":"https://art.invalid/{w}x{h}.jpg","width":1200,"height":900}},"relationships":{"tracks":{"data":[{"id":"1","type":"songs","attributes":{"name":"月光","artistName":"歌手","trackNumber":1,"discNumber":1}}]}}}]}`)
 		case "/v1/catalog/jp/albums/123":
 			fmt.Fprint(w, `{"data":[{"relationships":{"tracks":{"data":[{"id":"1","relationships":{"lyrics":{"data":[{"attributes":{"ttml":"<tt><p begin='2.345'>月光</p></tt>"}}]}}}]}}}]}`)
-		case "/4x3.jpg":
-			downloads.Add(1)
-			w.Write(cover.Bytes())
+		case "/640x480.jpg":
+			previewDownloads.Add(1)
+			w.Write(previewCover.Bytes())
+		case "/1200x900.jpg":
+			fullDownloads.Add(1)
+			w.Write(fullCover.Bytes())
 		default:
 			t.Error("unexpected path", r.URL.Path)
 			w.WriteHeader(404)
@@ -110,9 +116,12 @@ func TestAlbumToDisk(t *testing.T) {
 	if m.Filename(false) != "01 - 月光.m4a" || m.Cover.Peek() == nil {
 		t.Fatal(m.Notice.Peek())
 	}
+	if previewDownloads.Load() != 1 || fullDownloads.Load() != 0 {
+		t.Fatalf("expected 1 preview download and 0 full downloads, got %d / %d", previewDownloads.Load(), fullDownloads.Load())
+	}
 	m.Fetch()
 	step()
-	if downloads.Load() != 1 {
+	if previewDownloads.Load() != 1 || fullDownloads.Load() != 0 {
 		t.Fatal("cover was downloaded again on cache hit")
 	}
 	before, err := os.ReadFile(in)
@@ -126,7 +135,7 @@ func TestAlbumToDisk(t *testing.T) {
 		step()
 	}
 	out := filepath.Join(root, "01 - 月光.m4a")
-	if m.Report.Peek().Success != 1 || m.Files.Peek()[0].Path != out || m.Cover.Peek() != nil || downloads.Load() != 1 {
+	if m.Report.Peek().Success != 1 || m.Files.Peek()[0].Path != out || m.Cover.Peek() != nil || previewDownloads.Load() != 1 || fullDownloads.Load() != 1 {
 		t.Fatal(m.Report.Peek())
 	}
 	if _, err := os.Stat(in); !os.IsNotExist(err) {
@@ -137,10 +146,10 @@ func TestAlbumToDisk(t *testing.T) {
 		t.Fatal(tags, err)
 	}
 	img, err := taglib.ReadImage(out)
-	if err != nil || !bytes.Equal(img, cover.Bytes()) {
+	if err != nil || !bytes.Equal(img, fullCover.Bytes()) {
 		t.Fatal("cover", err)
 	}
-	for name, want := range map[string]string{"Cover.jpg": cover.String(), "01 - 月光.lrc": "[00:02.345]月光"} {
+	for name, want := range map[string]string{"Cover.jpg": fullCover.String(), "01 - 月光.lrc": "[00:02.345]月光"} {
 		b, err := os.ReadFile(filepath.Join(root, name))
 		if err != nil || string(b) != want {
 			t.Fatal(name, err)

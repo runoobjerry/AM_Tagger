@@ -78,7 +78,7 @@ func (b Batch) plan() []job {
 			seen[key] = i
 		}
 		if j.err == nil {
-			j.err = j.check(b.Settings.Fields["cover"] && len(b.Cover) > 0)
+			j.err = j.check(b.Settings.Fields["cover"] && (len(b.Cover) > 0 || (b.Album != nil && b.Album.Artwork.URL != "")))
 		}
 	}
 	return jobs

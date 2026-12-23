@@ -22,10 +22,15 @@ import (
 var ErrCover = errors.New("cover unavailable")
 
 func DownloadCover(ctx context.Context, a applemusic.Artwork) ([]byte, error) {
+	return DownloadCoverSized(ctx, a, 0)
+}
+
+func DownloadCoverSized(ctx context.Context, a applemusic.Artwork, maxSide int) ([]byte, error) {
 	if a.URL == "" {
 		return nil, nil
 	}
-	address := strings.NewReplacer("{w}", strconv.Itoa(a.Width), "{h}", strconv.Itoa(a.Height), "{f}", "jpg").Replace(a.URL)
+	w, h := scaledArtwork(a.Width, a.Height, maxSide)
+	address := strings.NewReplacer("{w}", strconv.Itoa(w), "{h}", strconv.Itoa(h), "{f}", "jpg").Replace(a.URL)
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", address, nil)
@@ -43,7 +48,7 @@ func DownloadCover(ctx context.Context, a applemusic.Artwork) ([]byte, error) {
 	if resp.StatusCode != 200 {
 		return nil, ErrCover
 	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	b, err := readLimited(resp.Body, resp.ContentLength, 64<<20)
 	if err != nil {
 		return nil, ErrCover
 	}
@@ -51,6 +56,28 @@ func DownloadCover(ctx context.Context, a applemusic.Artwork) ([]byte, error) {
 		return nil, ErrCover
 	}
 	return b, nil
+}
+
+func scaledArtwork(w, h, maxSide int) (int, int) {
+	if maxSide <= 0 || w <= 0 || h <= 0 || (w <= maxSide && h <= maxSide) {
+		return w, h
+	}
+	if w >= h {
+		return maxSide, max(1, h*maxSide/w)
+	}
+	return max(1, w*maxSide/h), maxSide
+}
+
+func readLimited(r io.Reader, contentLength, limit int64) ([]byte, error) {
+	lr := io.LimitReader(r, limit)
+	if contentLength > 0 && contentLength <= limit {
+		buf := bytes.NewBuffer(make([]byte, 0, contentLength))
+		if _, err := io.Copy(buf, lr); err != nil {
+			return nil, err
+		}
+		return buf.Bytes(), nil
+	}
+	return io.ReadAll(lr)
 }
 
 func Values(a *applemusic.Album, t *applemusic.Track) map[string]string {

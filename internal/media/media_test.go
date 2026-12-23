@@ -337,3 +337,32 @@ func TestOnlyClear(t *testing.T) {
 		t.Fatal(tags)
 	}
 }
+
+func TestDownloadCoverSized(t *testing.T) {
+	var paths []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		if err := jpeg.Encode(w, image.NewRGBA(image.Rect(0, 0, 2, 2)), nil); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer server.Close()
+	tpl := server.URL + "/{w}x{h}.{f}"
+	for _, tc := range []struct {
+		w, h, maxSide int
+		want          string
+	}{
+		{3000, 3000, 640, "/640x640.jpg"},
+		{3000, 2000, 640, "/640x426.jpg"},
+		{2000, 3000, 640, "/426x640.jpg"},
+		{400, 300, 640, "/400x300.jpg"},
+		{3000, 2000, 0, "/3000x2000.jpg"},
+	} {
+		if _, err := DownloadCoverSized(t.Context(), applemusic.Artwork{URL: tpl, Width: tc.w, Height: tc.h}, tc.maxSide); err != nil {
+			t.Fatal(err)
+		}
+		if got := paths[len(paths)-1]; got != tc.want {
+			t.Fatalf("got %s, want %s", got, tc.want)
+		}
+	}
+}

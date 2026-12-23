@@ -71,6 +71,13 @@ func (m *Model) table() {
 	})
 }
 
+var (
+	trackLine       = s.Of(s.Width(s.Fill), s.Height(42), s.NoShrink(true), s.Align(s.Center))
+	trackCellWide   = s.Of(s.Width(190), s.PaddingX(6), s.Grow(1), s.NoShrink(true))
+	trackCellMedium = s.Of(s.Width(146), s.PaddingX(6), s.Grow(1), s.NoShrink(true))
+	trackCellNarrow = s.Of(s.Width(110), s.PaddingX(6), s.Grow(1), s.NoShrink(true))
+)
+
 func columnWidth(key string) float32 {
 	switch key {
 	case "filename":
@@ -79,6 +86,16 @@ func columnWidth(key string) float32 {
 		return 146
 	}
 	return 110
+}
+
+func columnCellStyle(key string) s.Attr {
+	switch key {
+	case "filename":
+		return trackCellWide
+	case "title", "artist", "album", "album_artist":
+		return trackCellMedium
+	}
+	return trackCellNarrow
 }
 
 func (m *Model) rows() {
@@ -141,17 +158,12 @@ func (m *Model) rows() {
 		return w
 	})
 
-	cell := func(k string) s.Attr {
-		return s.Of(s.Width(columnWidth(k)), s.PaddingX(6), s.Grow(1), s.NoShrink(true))
-	}
-	line := s.Of(s.Width(s.Fill), s.Height(42), s.NoShrink(true), s.Align(s.Center))
-
 	ui.Column().Style(
 		s.Width(s.Fill),
 		s.MinWidth(totalWidth.Get),
 		s.MinHeight(s.Fill),
 	).Children(func() {
-		ui.Row().Style(line, s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
+		ui.Row().Style(trackLine, s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
 			ui.Box().Style(s.Width(32))
 			kit.TriCheckbox(all, m.tr("all")).Disabled(func() bool { return len(paths.Get()) == 0 }).Style(s.Width(26)).OnChange(func() {
 				m.Check(-1, all.Peek() == ui.CheckOn)
@@ -160,7 +172,7 @@ func (m *Model) rows() {
 			for _, k := range config.Columns {
 				ui.Show(m.Columns[k], func() {
 					active := func() bool { return m.SortKey.Get() == k }
-					ui.ButtonBase().Label(m.tr(k)).Style(cell(k), s.Height(s.Fill), s.Cursor(s.CursorPointer),
+					ui.ButtonBase().Label(m.tr(k)).Style(columnCellStyle(k), s.Height(s.Fill), s.Cursor(s.CursorPointer),
 						s.Justify(s.Start), s.Gap(5), kit.TextCaption, kit.TextStrong, kit.ToneSecondary,
 						s.Hover(kit.TonePrimary), kit.ButtonMotion,
 						s.When(active, kit.ToneAccent, s.Hover(kit.ToneAccent)),
@@ -215,7 +227,7 @@ func (m *Model) rows() {
 				check := ui.NewSignal(false)
 				ui.Watch(rowChecked.Get, func(v, _ bool) { check.Set(v) })
 
-				ui.Row().Style(line,
+				ui.Row().Style(trackLine,
 					s.When(func() bool { return rowIdx.Get() > 0 }, s.BorderWidth(1, 0, 0, 0), s.BorderColor(kit.BorderSubtle)),
 					s.Hover(s.Background(s.Palette.SurfaceHover)),
 					s.When(func() bool { return selected.Is(path) }, s.Background(kit.Tint), s.Hover(s.Background(kit.Tint))),
@@ -239,7 +251,7 @@ func (m *Model) rows() {
 										return files[i].Values[k]
 									})
 								}
-								el := ui.Text(val).Style(cell(k), kit.TextEllipsis, s.When(k == "filename", kit.TextMedium))
+								el := ui.Text(val).Style(columnCellStyle(k), kit.TextEllipsis, s.When(k == "filename", kit.TextMedium))
 								if k == "filename" {
 									el.Tooltip(path)
 								} else {

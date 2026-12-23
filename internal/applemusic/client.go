@@ -2,7 +2,6 @@ package applemusic
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -164,6 +163,13 @@ type resource struct {
 	Relationships map[string]collection
 }
 
+func (c *Client) ClearCache() {
+	c.mu.Lock()
+	c.last = nil
+	c.generation++
+	c.mu.Unlock()
+}
+
 func (c *Client) catalog(ctx context.Context, user, sf, locale, id string) (resource, error) {
 	q := url.Values{}
 	if locale != "" {
@@ -178,12 +184,11 @@ func (c *Client) catalog(ctx context.Context, user, sf, locale, id string) (reso
 	var album resource
 	var tracks collection
 	for page := 0; ; page++ {
-		b, err := c.apiGet(ctx, address, user)
-		if err != nil {
+		var res collection
+		if err := c.apiDecode(ctx, address, user, &res); err != nil {
 			return resource{}, err
 		}
-		var res collection
-		if json.Unmarshal(b, &res) != nil || len(res.Data) == 0 {
+		if len(res.Data) == 0 {
 			return resource{}, ErrRequest
 		}
 		if page == 0 {
@@ -224,10 +229,6 @@ func (c *Client) englishLocale(ctx context.Context, sf string) (storefrontLocale
 		return loc, nil
 	}
 	c.mu.Unlock()
-	b, err := c.apiGet(ctx, c.api+"/v1/storefronts/"+sf, "")
-	if err != nil {
-		return storefrontLocale{}, err
-	}
 	var res struct {
 		Data []struct {
 			Attributes struct {
@@ -236,7 +237,10 @@ func (c *Client) englishLocale(ctx context.Context, sf string) (storefrontLocale
 			} `json:"attributes"`
 		} `json:"data"`
 	}
-	if json.Unmarshal(b, &res) != nil || len(res.Data) == 0 {
+	if err := c.apiDecode(ctx, c.api+"/v1/storefronts/"+sf, "", &res); err != nil {
+		return storefrontLocale{}, err
+	}
+	if len(res.Data) == 0 {
 		return storefrontLocale{}, ErrRequest
 	}
 	attrs := res.Data[0].Attributes

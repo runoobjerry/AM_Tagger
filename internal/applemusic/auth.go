@@ -77,7 +77,7 @@ func NewClient(cacheDir string) *Client {
 	return c
 }
 
-func (c *Client) get(ctx context.Context, address, bearer, user string) ([]byte, error) {
+func (c *Client) do(ctx context.Context, address, bearer, user string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, ErrRequest
@@ -97,10 +97,19 @@ func (c *Client) get(ctx context.Context, address, bearer, user string) ([]byte,
 		}
 		return nil, ErrRequest
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
+		resp.Body.Close()
 		return nil, statusError(resp.StatusCode)
 	}
+	return resp, nil
+}
+
+func (c *Client) get(ctx context.Context, address, bearer, user string) ([]byte, error) {
+	resp, err := c.do(ctx, address, bearer, user)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if err != nil {
 		if ctx.Err() != nil {
@@ -111,20 +120,70 @@ func (c *Client) get(ctx context.Context, address, bearer, user string) ([]byte,
 	return b, nil
 }
 
-func (c *Client) apiGet(ctx context.Context, address, user string) ([]byte, error) {
+func (c *Client) decode(ctx context.Context, address, bearer, user string, dst any) error {
+	resp, err := c.do(ctx, address, bearer, user)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if err = json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(dst); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return ErrRequest
+	}
+	return nil
+}
+
+func (c *Client) apiDecode(ctx context.Context, address, user string, dst any) error {
 	token, err := c.public(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	b, err := c.get(ctx, address, token, user)
+	err = c.decode(ctx, address, token, user, dst)
 	if !errors.Is(err, statusError(http.StatusUnauthorized)) {
-		return b, err
+		return err
 	}
 	token, refreshErr := c.refreshPublic(ctx, token)
 	if refreshErr != nil {
-		return nil, refreshErr
+		return refreshErr
 	}
-	return c.get(ctx, address, token, user)
+	return c.decode(ctx, address, token, user, dst)
+}
+
+func (c *Client) findJWT(ctx context.Context, address string) (string, error) {
+	resp, err := c.do(ctx, address, "", "")
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	const chunk = 64 << 10
+	const overlap = 4 << 10
+	r := io.LimitReader(resp.Body, 32<<20)
+	buf := make([]byte, overlap+chunk)
+	carry := 0
+	for {
+		n, readErr := r.Read(buf[carry:])
+		eof := errors.Is(readErr, io.EOF)
+		if n > 0 {
+			window := buf[:carry+n]
+			if loc := jwt.FindIndex(window); loc != nil && (eof || loc[1] < len(window)) {
+				return string(window[loc[0]:loc[1]]), nil
+			}
+			keep := min(len(window), overlap)
+			copy(buf[:keep], window[len(window)-keep:])
+			carry = keep
+		}
+		if eof {
+			return "", nil
+		}
+		if readErr != nil {
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
+			return "", ErrRequest
+		}
+	}
 }
 
 func (c *Client) public(ctx context.Context) (string, error) {
@@ -174,15 +233,15 @@ func (c *Client) loadPublic(ctx context.Context, stale string) (string, error) {
 			if err != nil || u.Host != base.Host || u.Scheme != base.Scheme {
 				continue
 			}
-			js, err := c.get(fctx, u.String(), "", "")
+			found, err := c.findJWT(fctx, u.String())
 			if err != nil {
 				if fctx.Err() != nil {
 					return "", fctx.Err()
 				}
 				continue
 			}
-			if found := jwt.Find(js); len(found) > 0 {
-				next := tokenCache{string(found), c.now().Add(24 * time.Hour)}
+			if found != "" {
+				next := tokenCache{found, c.now().Add(24 * time.Hour)}
 				c.mu.Lock()
 				c.token = next
 				c.mu.Unlock()
@@ -228,9 +287,8 @@ func (c *Client) storefront(ctx context.Context, user string, refresh bool) stri
 		}
 		c.mu.Unlock()
 	}
-	b, err := c.apiGet(ctx, c.api+"/v1/me/storefront", user)
 	var res struct{ Data []struct{ ID string } }
-	if err != nil || json.Unmarshal(b, &res) != nil || len(res.Data) == 0 || !region.MatchString(res.Data[0].ID) {
+	if err := c.apiDecode(ctx, c.api+"/v1/me/storefront", user, &res); err != nil || len(res.Data) == 0 || !region.MatchString(res.Data[0].ID) {
 		c.clearStorefront(user)
 		return ""
 	}

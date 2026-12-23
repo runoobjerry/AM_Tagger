@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -25,6 +26,7 @@ type Model struct {
 	update                                       func(func())
 	fetch                                        func(context.Context, applemusic.Request) (*applemusic.Album, error)
 	validate                                     func(context.Context, string) (string, error)
+	clearCache                                   func()
 	path                                         string
 	Version                                      string
 	URL, Region, Locale, Format, Template        *ui.Signal[string]
@@ -35,7 +37,6 @@ type Model struct {
 	Files                                        *ui.Signal[[]media.File]
 	Album                                        *ui.Signal[*applemusic.Album]
 	Cover                                        *ui.Signal[*ui.Bitmap]
-	jpeg                                         []byte
 	Slots                                        *ui.Memo[[]media.Slot]
 	Selected, SortKey                            *ui.Signal[string]
 	Desc, Preview, Fetching, Importing           *ui.Signal[bool]
@@ -54,6 +55,7 @@ func New(s config.Settings, path, version string, c *applemusic.Client, update f
 		update:      update,
 		fetch:       c.Fetch,
 		validate:    c.Validate,
+		clearCache:  c.ClearCache,
 		path:        path,
 		Version:     version,
 		URL:         ui.NewSignal(""),
@@ -267,7 +269,6 @@ func (m *Model) Filename(force bool) string {
 }
 
 func (m *Model) release() {
-	m.jpeg = nil
 	m.Cover.Set(nil)
 	m.Album.Set(nil)
 }
@@ -279,11 +280,9 @@ func (m *Model) Fetch() {
 	r := applemusic.Request{URL: m.URL.Peek(), Region: m.Region.Peek(), Locale: m.Locale.Peek(), User: m.User.Peek()}
 	m.Fetching.Set(true)
 	var previous *applemusic.Album
-	var cached []byte
 	var thumbnail *ui.Bitmap
 	if _, id, err := applemusic.ParseURL(r.URL); err == nil && m.Album.Peek() != nil && m.Album.Peek().ID == id {
 		previous = m.Album.Peek()
-		cached = m.jpeg
 		thumbnail = m.Cover.Peek()
 	}
 	m.release()
@@ -291,20 +290,22 @@ func (m *Model) Fetch() {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
 		a, err := m.fetch(ctx, r)
-		var data []byte
 		var img *ui.Bitmap
 		var coverErr error
-		if err == nil && a == previous && thumbnail != nil {
-			data, img = cached, thumbnail
+		reused := err == nil && a == previous && thumbnail != nil
+		if reused {
+			img = thumbnail
 		} else if err == nil {
-			data, coverErr = media.DownloadCover(ctx, a.Artwork)
+			thumbnail = nil
+			data, err := media.DownloadCoverSized(ctx, a.Artwork, 640)
+			coverErr = err
 			if len(data) > 0 {
 				img, coverErr = ui.DecodeBitmapScaled(data, 640)
 				if coverErr != nil {
-					data = nil
 					img = nil
 				}
 			}
+			data = nil
 		}
 		m.update(func() {
 			m.Fetching.Set(false)
@@ -319,7 +320,6 @@ func (m *Model) Fetch() {
 				return
 			}
 			m.Album.Set(a)
-			m.jpeg = data
 			m.Cover.Set(img)
 			key := "fetched"
 			if a.Storefront == "" {
@@ -333,11 +333,14 @@ func (m *Model) Fetch() {
 			}
 			m.Notice.Set(&Toast{Key: key, Detail: strings.Join([]string{a.ID, a.Name, a.Artist}, " · ")})
 		})
+		if err == nil && !reused {
+			debug.FreeOSMemory()
+		}
 	}()
 }
 
 func (m *Model) batch() media.Batch {
-	return media.Batch{Files: m.Files.Peek(), Album: m.Album.Peek(), Settings: m.snapshot(), Cover: m.jpeg}
+	return media.Batch{Files: m.Files.Peek(), Album: m.Album.Peek(), Settings: m.snapshot()}
 }
 
 func (m *Model) RequestWrite() {
@@ -368,7 +371,13 @@ func (m *Model) Confirm(skip bool) {
 	m.Dialog.Set("write")
 	go func() {
 		defer cancel()
+		if b.Settings.Fields["cover"] && len(b.Cover) == 0 && b.Album != nil && b.Album.Artwork.URL != "" {
+			if cover, err := media.DownloadCover(ctx, b.Album.Artwork); err == nil {
+				b.Cover = cover
+			}
+		}
 		r := b.Write(ctx, func(p media.Progress) { m.update(func() { m.Progress.Set(p) }) })
+		b.Cover = nil
 		files := slices.Clone(b.Files)
 		for i, item := range r.Items {
 			if !item.Published {
@@ -392,6 +401,9 @@ func (m *Model) Confirm(skip bool) {
 			}
 			m.Files.Set(files)
 			m.release()
+			if m.clearCache != nil {
+				m.clearCache()
+			}
 			m.cancel = nil
 			m.Report.Set(&r)
 			m.Writing.Set(false)
@@ -410,6 +422,7 @@ func (m *Model) Confirm(skip bool) {
 				})
 			}
 		})
+		debug.FreeOSMemory()
 	}()
 }
 

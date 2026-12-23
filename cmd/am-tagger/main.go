@@ -4,6 +4,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 
 	"github.com/egoist/mygo"
 	native "github.com/egoist/mygo/ui"
@@ -14,6 +15,9 @@ import (
 )
 
 func main() {
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(50)
+	}
 	dirs, err := config.Directories("")
 	if err != nil {
 		log.Fatal(err)
