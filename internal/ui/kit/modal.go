@@ -16,10 +16,10 @@ var (
 	modalBackdrop = s.Of(
 		s.Padding(24),
 		s.Background(s.RGBA(0, 0, 0, 0.4)),
-		s.Enter(s.Opacity(0)),
-		s.Exit(s.Opacity(0)),
+		s.Enter(s.Opacity(1), s.Background(s.RGBA(0, 0, 0, 0))),
+		s.Exit(s.Opacity(1), s.Background(s.RGBA(0, 0, 0, 0))),
 		ui.Animate(&ui.Transition{
-			Opacity:      true,
+			Colors:       true,
 			Animation:    ui.Animation{Duration: 180 * time.Millisecond, Ease: SoftEase},
 			ExitDuration: 120 * time.Millisecond,
 			ExitEase:     modalExitEase,
@@ -29,8 +29,8 @@ var (
 		s.Width(550), s.Gap(14), s.Padding(16),
 		s.Background(Elevated), s.Radius(RadiusLG), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Shadow(s.BoxShadow{Y: 12, Blur: 40, Color: s.RGBA(0, 0, 0, 0.25)}),
-		s.Enter(s.Opacity(0), s.Scale(.97)),
-		s.Exit(s.Opacity(0), s.Scale(.98)),
+		s.Enter(s.Opacity(0), s.Y(8)),
+		s.Exit(s.Opacity(0), s.Y(6)),
 		ui.Animate(&ui.Transition{
 			Opacity:      true,
 			Pose:         true,

@@ -59,8 +59,12 @@ func (m *Model) View() {
 			m.Storefront.Set("-")
 		}
 	})
+	vibrancy := ctx.Vibrancy()
 	ui.DynamicOn(m.Language.Get, func(string) {
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).OnFileDrop(m.Import).Children(func() {
+		ui.Column().Style(
+			s.Width(s.Fill), s.Height(s.Fill),
+			s.When(func() bool { return !vibrancy.Get() }, s.Background(s.Palette.Background)),
+		).OnFileDrop(m.Import).Children(func() {
 			m.titleBar(ctx)
 			ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(14), s.Gap(12)).Children(func() {
 				m.workspace()
@@ -72,15 +76,21 @@ func (m *Model) View() {
 
 func (m *Model) titleBar(ctx *ui.Context) {
 	bar := ctx.TitleBar()
-	ui.Row().DragWindow().Style(s.Width(s.Fill), s.NoShrink(true), s.Background(s.Palette.Background), s.Align(s.Center), s.Dynamic(func() s.Attr {
-		b := bar.Get()
-		h := max(b.Height, 32)
-		if b.Left > 0 {
-			pad := max(b.Left, b.Right) + 12
-			return s.Of(s.Height(h), s.Padding(0, pad, 0, pad), s.Justify(s.Center))
-		}
-		return s.Of(s.Height(h), s.Padding(0, b.Right+12, 0, 12), s.Justify(s.Start))
-	})).Children(func() {
+	vibrancy := ctx.Vibrancy()
+	ui.Row().DragWindow().Style(
+		s.Width(s.Fill), s.NoShrink(true),
+		s.When(func() bool { return !vibrancy.Get() }, s.Background(s.Palette.Background)),
+		s.Align(s.Center),
+		s.Dynamic(func() s.Attr {
+			b := bar.Get()
+			h := max(b.Height, 32)
+			if b.Left > 0 {
+				pad := max(b.Left, b.Right) + 12
+				return s.Of(s.Height(h), s.Padding(0, pad, 0, pad), s.Justify(s.Center))
+			}
+			return s.Of(s.Height(h), s.Padding(0, b.Right+12, 0, 12), s.Justify(s.Start))
+		}),
+	).Children(func() {
 		ui.Text("AM Tagger").Style(kit.TextBody, kit.TextMedium, kit.TonePrimary, kit.TextEllipsis)
 	})
 }

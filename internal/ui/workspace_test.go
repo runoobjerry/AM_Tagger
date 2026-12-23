@@ -98,3 +98,26 @@ func TestClearFilesButton(t *testing.T) {
 		t.Fatal("missing empty state after clearing files")
 	}
 }
+
+func TestEmptyTrackListCentered(t *testing.T) {
+	m, tt, _ := mounted(t)
+	tt.Frame()
+	emptyRect, ok := tt.Find(m.tr("empty"))
+	if !ok {
+		t.Fatal("missing empty state text")
+	}
+	headerRect, ok := tt.Find(m.tr("index"))
+	if !ok {
+		t.Fatal("missing table index header")
+	}
+	// Table body starts below header (~headerRect.Y + 42) and extends near bottom of 800px window.
+	// Empty text should be centered well below the header (not pinned near the top).
+	if emptyRect.Y < headerRect.Y+150 {
+		t.Fatalf("empty state not vertically centered: empty=%+v header=%+v", emptyRect, headerRect)
+	}
+	// Table occupies left pane (~900px wide when preview is open); empty text should be horizontally centered (~400-500px).
+	centerX := emptyRect.X + emptyRect.W/2
+	if centerX < 350 || centerX > 550 {
+		t.Fatalf("empty state not horizontally centered: centerX=%.1f empty=%+v", centerX, emptyRect)
+	}
+}

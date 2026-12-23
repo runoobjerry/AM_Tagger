@@ -49,6 +49,7 @@ func main() {
 			MinHeight:       680,
 			TitleBarStyle:   mygo.TitleBarHidden,
 			TitleBarHeight:  32,
+			Vibrancy:        mygo.VibrancySidebar,
 			BackgroundColor: "light-dark(#f8f8f8, #000000)",
 			Content:         native.View(m.View),
 		})

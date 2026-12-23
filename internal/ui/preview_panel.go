@@ -22,8 +22,31 @@ func (m *Model) toggleText(value bool) string {
 	return m.tr("off")
 }
 
+type previewMode uint8
+
+const (
+	previewEmpty previewMode = iota
+	previewMetadata
+	previewLyrics
+)
+
 func (m *Model) preview() {
 	tab := ui.NewSignal(0)
+	current := ui.NewMemoFunc(func() media.Slot {
+		return m.Current()
+	}, func(a, b media.Slot) bool {
+		return a.File.Path == b.File.Path && a.Track == b.Track
+	})
+	mode := func() previewMode {
+		if current.Get().Track == nil {
+			return previewEmpty
+		}
+		if tab.Get() == 1 {
+			return previewLyrics
+		}
+		return previewMetadata
+	}
+
 	ui.Column().Style(kit.Card, s.Width(340), s.NoShrink(true), s.Height(s.Fill)).Children(func() {
 		ui.Row().Style(kit.Row, s.Width(s.Fill)).Children(func() {
 			ui.Text(m.tr("preview")).Style(kit.Grow, kit.TextEllipsis, kit.TextTitle)
@@ -42,27 +65,30 @@ func (m *Model) preview() {
 			}
 			return m.tr("metadata")
 		})
-		ui.Dynamic(func() {
-			slot := m.Current()
-			if slot.Track == nil {
-				key := "waiting"
-				switch {
-				case m.Album.Get() == nil:
-					key = "needAlbum"
-				case len(m.Files.Get()) == 0:
-					key = "needFiles"
-				case slot.File.Path != "":
-					key = "unmatched"
-				}
-				kit.Empty(lucide.Disc3(), "", m.tr(key))
+		ui.DynamicOn(mode, func(pm previewMode) {
+			if pm == previewEmpty {
+				kit.Empty(lucide.Disc3(), "", func() string {
+					slot := current.Get()
+					key := "waiting"
+					switch {
+					case m.Album.Get() == nil:
+						key = "needAlbum"
+					case len(m.Files.Get()) == 0:
+						key = "needFiles"
+					case slot.File.Path != "":
+						key = "unmatched"
+					}
+					return m.tr(key)
+				})
 				return
 			}
-			a := m.Album.Get()
-			img := m.Cover.Get()
-			lyrics := tab.Get() == 1
 			ui.ScrollView().Style(kit.Grow, s.Width(s.Fill), s.Gap(6)).Children(func() {
-				if lyrics {
+				if pm == previewLyrics {
 					ui.Text(func() string {
+						slot := current.Get()
+						if slot.Track == nil {
+							return ""
+						}
 						text := slot.Track.Lyrics.Render(m.Format.Get(), m.Precision.Get())
 						if text == "" {
 							return m.tr("noLyrics")
@@ -71,40 +97,93 @@ func (m *Model) preview() {
 					}).Style(s.Width(s.Fill), s.LineHeight(1.65), s.Padding(12), s.Background(kit.FillTertiary), s.Radius(10))
 					return
 				}
-				ui.Text(m.tr("general")).Style(kit.TextCaption, kit.TextStrong, kit.ToneSecondary, s.PaddingY(4))
-				values := media.Values(a, slot.Track)
-				entry := func(label, value, key string) {
+
+				values := ui.NewMemoFunc(func() map[string]string {
+					a := m.Album.Get()
+					slot := current.Get()
+					if a == nil || slot.Track == nil {
+						return nil
+					}
+					return media.Values(a, slot.Track)
+				}, nil)
+
+				entry := func(label string, value func() string, key string, extra func()) {
 					disabled := func() bool { return !m.Fields[key].Get() }
 					ui.Row().Style(kit.Row, s.Width(s.Fill), s.Background(kit.FillTertiary), s.Padding(10), s.Radius(kit.Radius), s.When(disabled, s.Opacity(0.45))).Children(func() {
 						ui.Text(label).Style(s.Width(88), kit.TextCaption, kit.ToneSecondary)
-						if value == "" {
-							value = "—"
-						}
-						ui.Text(value).Style(kit.Grow)
-						if key == "cover" && img != nil {
-							ui.Image(img).Style(s.Size(68), s.Radius(kit.Radius)).OnClick(func() { m.Dialog.Set("cover") })
+						ui.Text(func() string {
+							if v := value(); v != "" {
+								return v
+							}
+							return "—"
+						}).Style(kit.Grow)
+						if extra != nil {
+							extra()
 						}
 					})
 				}
-				resolution := "—"
-				if a.Artwork.Width > 0 && a.Artwork.Height > 0 {
-					resolution = fmt.Sprintf("%d × %d", a.Artwork.Width, a.Artwork.Height)
-				}
-				entry(m.tr("cover"), resolution, "cover")
-				for _, key := range config.Fields {
-					if v, ok := values[key]; ok && key != "lyrics" {
-						entry(m.tr(key), v, key)
+
+				ui.Text(m.tr("general")).Style(kit.TextCaption, kit.TextStrong, kit.ToneSecondary, s.PaddingY(4))
+				entry(m.tr("cover"), func() string {
+					a := m.Album.Get()
+					if a != nil && a.Artwork.Width > 0 && a.Artwork.Height > 0 {
+						return fmt.Sprintf("%d × %d", a.Artwork.Width, a.Artwork.Height)
 					}
+					return ""
+				}, "cover", func() {
+					ui.Show(func() bool { return m.Cover.Get() != nil }, func() {
+						ui.Image(func() ui.ImageSource { return m.Cover.Get() }).Style(s.Size(68), s.Radius(kit.Radius)).OnClick(func() { m.Dialog.Set("cover") })
+					})
+				})
+				for _, key := range config.Fields {
+					if key == "cover" || key == "lyrics" || key == "credits" {
+						continue
+					}
+					fieldVal := ui.NewMemo(func() string {
+						return values.Get()[key]
+					})
+					entry(m.tr(key), fieldVal.Get, key, nil)
 				}
-				if len(slot.Track.Credits)+len(slot.Track.Lyrics.Writers) > 0 {
+
+				creditsMap := ui.NewMemoFunc(func() map[string]string {
+					slot := current.Get()
+					if slot.Track == nil {
+						return nil
+					}
+					out := make(map[string]string, len(slot.Track.Credits)+1)
+					for role, people := range slot.Track.Credits {
+						out[role] = strings.Join(people, ", ")
+					}
+					if len(slot.Track.Lyrics.Writers) > 0 {
+						out["\x00lyricist"] = strings.Join(slot.Track.Lyrics.Writers, ", ")
+					}
+					return out
+				}, nil)
+				creditKeys := ui.NewMemoFunc(func() []string {
+					slot := current.Get()
+					if slot.Track == nil {
+						return nil
+					}
+					keys := slices.Sorted(maps.Keys(slot.Track.Credits))
+					if len(slot.Track.Lyrics.Writers) > 0 {
+						keys = append(keys, "\x00lyricist")
+					}
+					return keys
+				}, slices.Equal)
+
+				ui.Show(func() bool { return len(creditKeys.Get()) > 0 }, func() {
 					ui.Text(m.tr("credits")).Style(kit.TextCaption, kit.TextStrong, kit.ToneSecondary, s.Padding(10, 0, 4, 0))
-				}
-				for _, role := range slices.Sorted(maps.Keys(slot.Track.Credits)) {
-					entry(role, strings.Join(slot.Track.Credits[role], ", "), "credits")
-				}
-				if len(slot.Track.Lyrics.Writers) > 0 {
-					entry(m.tr("lyricist"), strings.Join(slot.Track.Lyrics.Writers, ", "), "credits")
-				}
+				})
+				ui.For(creditKeys, func(k string) string { return k }, func(roleKey string) {
+					label := roleKey
+					if roleKey == "\x00lyricist" {
+						label = m.tr("lyricist")
+					}
+					val := ui.NewMemo(func() string {
+						return creditsMap.Get()[roleKey]
+					})
+					entry(label, val.Get, "credits", nil)
+				})
 			})
 		})
 	})

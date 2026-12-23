@@ -94,9 +94,9 @@ var (
 	// Motion curves and transitions.
 	EaseOut       = ui.CubicBezier(.215, .61, .355, 1)
 	SoftEase      = ui.CubicBezier(.32, .72, 0, 1)
-	ControlMotion = ui.Animation{Duration: 150 * time.Millisecond, Ease: EaseOut}
+	ControlMotion = ui.Animation{Duration: 90 * time.Millisecond, Ease: EaseOut}
 	ColorMotion   = ui.Animate(&ui.Transition{Colors: true, Animation: ControlMotion})
-	ButtonMotion  = ui.Animate(&ui.Transition{Colors: true, Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: SoftEase}})
+	ButtonMotion  = ui.Animate(&ui.Transition{Colors: true, Animation: ui.Animation{Duration: 90 * time.Millisecond, Ease: SoftEase}})
 
 	// Shared surface presets.
 	FieldFocus = s.Of(s.BorderColor(Accent), s.Shadow(s.BoxShadow{Spread: 2, Color: Accent.Alpha(.12)}))

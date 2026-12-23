@@ -13,7 +13,7 @@ import (
 var (
 	selectExitEase    = ui.CubicBezier(.4, 0, 1, 1)
 	selectPopupEnter  = s.Of(
-		s.Enter(s.Opacity(0), s.Scale(.96), s.Y(-4)),
+		s.Enter(s.Opacity(0), s.Y(-4)),
 		ui.Animate(&ui.Transition{
 			Opacity:   true,
 			Pose:      true,
@@ -22,7 +22,7 @@ var (
 		}),
 	)
 	selectPopupExit = s.Of(
-		s.Exit(s.Opacity(0), s.Scale(.96), s.Y(-4)),
+		s.Exit(s.Opacity(0), s.Y(-4)),
 		ui.Animate(&ui.Transition{
 			Opacity:      true,
 			Pose:         true,

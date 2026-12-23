@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/egoist/mygo"
@@ -58,114 +59,196 @@ func (m *Model) table() {
 			})
 		})
 		ui.Column().Style(kit.Grow, s.Width(s.Fill), s.MinHeight(0), s.Radius(kit.Radius), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip)).Children(func() {
-			viewport := ui.Column().Style(s.Overflow(s.ScrollBoth), kit.Grow, s.Width(s.Fill), s.MinHeight(0))
-			size := viewport.Size()
-			viewport.Children(func() {
-				ui.Dynamic(func() { m.rows(size) })
+			ui.Column().Style(s.Overflow(s.ScrollBoth), kit.Grow, s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+				m.rows()
+			})
+			ui.Show(func() bool { return len(m.Files.Get()) == 0 }, func() {
+				ui.Column().Style(s.Position(s.Absolute), s.Top(42), s.Left(0), s.Right(0), s.Bottom(0)).Children(func() {
+					kit.Empty(lucide.ListMusic(), m.tr("empty"), m.tr("dropHint"))
+				})
 			})
 		})
 	})
 }
 
-func (m *Model) rows(viewport ui.Reader[ui.Size]) {
-	slots := m.Slots.Get()
-	matched := m.Album.Get() != nil
-	var columns []string
-	width := float32(104)
-	size := func(key string) float32 {
-		switch key {
-		case "filename":
-			return 190
-		case "title", "artist", "album", "album_artist":
-			return 146
-		}
-		return 110
+func columnWidth(key string) float32 {
+	switch key {
+	case "filename":
+		return 190
+	case "title", "artist", "album", "album_artist":
+		return 146
 	}
-	for _, key := range config.Columns {
-		if m.Columns[key].Get() {
-			columns = append(columns, key)
-			width += size(key)
+	return 110
+}
+
+func (m *Model) rows() {
+	paths := ui.NewMemoFunc(func() []string {
+		files := m.Files.Get()
+		out := make([]string, len(files))
+		for i, f := range files {
+			out[i] = f.Path
 		}
-	}
-	ui.Column().Style(
-		s.Width(func() float32 { return max(width, viewport.Get().Width) }),
-		s.MinHeight(func() float32 { return viewport.Get().Height }),
-	).Children(func() {
+		return out
+	}, slices.Equal)
+	pathIndex := ui.NewMemoFunc(func() map[string]int {
+		ps := paths.Get()
+		idx := make(map[string]int, len(ps))
+		for i, p := range ps {
+			idx[p] = i
+		}
+		return idx
+	}, nil)
+	audioTracks := ui.NewMemo(func() int {
+		a := m.Album.Get()
+		if a == nil {
+			return -1
+		}
+		n := 0
+		for _, tr := range a.Tracks {
+			if !tr.Video {
+				n++
+			}
+		}
+		return n
+	})
+	selected := ui.NewSelector(m.Selected)
+	allState := ui.NewMemo(func() ui.CheckState {
+		files := m.Files.Get()
 		checked := 0
-		for _, slot := range slots {
-			if slot.File.Checked {
+		for _, f := range files {
+			if f.Checked {
 				checked++
 			}
 		}
-		state := ui.CheckOff
-		if checked > 0 {
-			state = ui.CheckMixed
-			if checked == len(slots) {
-				state = ui.CheckOn
+		if checked == 0 {
+			return ui.CheckOff
+		}
+		if checked == len(files) {
+			return ui.CheckOn
+		}
+		return ui.CheckMixed
+	})
+	all := ui.NewSignal(ui.CheckOff)
+	ui.Watch(allState.Get, func(v, _ ui.CheckState) { all.Set(v) })
+
+	totalWidth := ui.NewMemo(func() float32 {
+		w := float32(104)
+		for _, key := range config.Columns {
+			if m.Columns[key].Get() {
+				w += columnWidth(key)
 			}
 		}
-		all := ui.NewSignal(state)
-		cell := func(k string) s.Attr {
-			return s.Of(s.Width(size(k)), s.PaddingX(6), s.Grow(1), s.NoShrink(true))
-		}
-		line := s.Of(s.Width(s.Fill), s.Height(42), s.NoShrink(true), s.Align(s.Center))
+		return w
+	})
+
+	cell := func(k string) s.Attr {
+		return s.Of(s.Width(columnWidth(k)), s.PaddingX(6), s.Grow(1), s.NoShrink(true))
+	}
+	line := s.Of(s.Width(s.Fill), s.Height(42), s.NoShrink(true), s.Align(s.Center))
+
+	ui.Column().Style(
+		s.Width(s.Fill),
+		s.MinWidth(totalWidth.Get),
+		s.MinHeight(s.Fill),
+	).Children(func() {
 		ui.Row().Style(line, s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
 			ui.Box().Style(s.Width(32))
-			kit.TriCheckbox(all, m.tr("all")).Disabled(len(slots) == 0).Style(s.Width(26)).OnChange(func() { m.Check(-1, all.Peek() == ui.CheckOn) })
+			kit.TriCheckbox(all, m.tr("all")).Disabled(func() bool { return len(paths.Get()) == 0 }).Style(s.Width(26)).OnChange(func() {
+				m.Check(-1, all.Peek() == ui.CheckOn)
+			})
 			ui.Text(m.tr("index")).Style(kit.TextCaption, kit.ToneSecondary, s.Width(46))
-			for _, k := range columns {
-				active := func() bool { return m.SortKey.Get() == k }
-				ui.ButtonBase().Label(m.tr(k)).Style(cell(k), s.Height(s.Fill), s.Cursor(s.CursorPointer),
-					s.Justify(s.Start), s.Gap(5), kit.TextCaption, kit.TextStrong, kit.ToneSecondary,
-					s.Hover(kit.TonePrimary), kit.ButtonMotion,
-					s.When(active, kit.ToneAccent, s.Hover(kit.ToneAccent)),
-				).OnClick(func() { m.Sort(k) }).Children(func() {
-					ui.Text(m.tr(k))
-					ui.Show(active, func() {
-						ui.Icon(func() *ui.SVG {
-							if m.Desc.Get() {
-								return lucide.ArrowDown()
-							}
-							return lucide.ArrowUp()
-						}).Style(s.Size(14))
+			for _, k := range config.Columns {
+				ui.Show(m.Columns[k], func() {
+					active := func() bool { return m.SortKey.Get() == k }
+					ui.ButtonBase().Label(m.tr(k)).Style(cell(k), s.Height(s.Fill), s.Cursor(s.CursorPointer),
+						s.Justify(s.Start), s.Gap(5), kit.TextCaption, kit.TextStrong, kit.ToneSecondary,
+						s.Hover(kit.TonePrimary), kit.ButtonMotion,
+						s.When(active, kit.ToneAccent, s.Hover(kit.ToneAccent)),
+					).OnClick(func() { m.Sort(k) }).Children(func() {
+						ui.Text(m.tr(k))
+						ui.Show(active, func() {
+							ui.Icon(func() *ui.SVG {
+								if m.Desc.Get() {
+									return lucide.ArrowDown()
+								}
+								return lucide.ArrowUp()
+							}).Style(s.Size(14))
+						})
 					})
 				})
 			}
 		})
 		ui.Column().Style(kit.Grow, s.Width(s.Fill)).Children(func() {
-			if len(slots) == 0 {
-				kit.Empty(lucide.ListMusic(), m.tr("empty"), m.tr("dropHint"))
-				return
-			}
-			for i, slot := range slots {
-				f := slot.File
-				selected := func() bool { return m.Selected.Get() == f.Path }
+			ui.For(paths, func(p string) string { return p }, func(path string) {
+				rowIdx := ui.NewMemo(func() int {
+					if i, ok := pathIndex.Get()[path]; ok {
+						return i
+					}
+					return -1
+				})
+				rowChecked := ui.NewMemo(func() bool {
+					i := rowIdx.Get()
+					files := m.Files.Get()
+					if i < 0 || i >= len(files) {
+						return false
+					}
+					return files[i].Checked
+				})
+				rowNum := ui.NewMemo(func() string {
+					i := rowIdx.Get()
+					if i < 0 {
+						return ""
+					}
+					if n := audioTracks.Get(); n >= 0 && i >= n {
+						return "--"
+					}
+					return strconv.Itoa(i + 1)
+				})
+				filename := ui.NewMemo(func() string {
+					i := rowIdx.Get()
+					files := m.Files.Get()
+					if i < 0 || i >= len(files) {
+						return ""
+					}
+					return files[i].Values["filename"]
+				})
+				check := ui.NewSignal(false)
+				ui.Watch(rowChecked.Get, func(v, _ bool) { check.Set(v) })
+
 				ui.Row().Style(line,
-					s.When(i > 0, s.BorderWidth(1, 0, 0, 0), s.BorderColor(kit.BorderSubtle)),
+					s.When(func() bool { return rowIdx.Get() > 0 }, s.BorderWidth(1, 0, 0, 0), s.BorderColor(kit.BorderSubtle)),
 					s.Hover(s.Background(s.Palette.SurfaceHover)),
-					s.When(selected, s.Background(kit.Tint), s.Hover(s.Background(kit.Tint))),
-					s.When(!f.Checked, s.Opacity(0.5)),
-				).OnClick(func() { m.Selected.Set(f.Path) }).
-					OnDrop(func(from int, _ ui.Point) { m.Move(from, i) }).
+					s.When(func() bool { return selected.Is(path) }, s.Background(kit.Tint), s.Hover(s.Background(kit.Tint))),
+					s.When(func() bool { return !rowChecked.Get() }, s.Opacity(0.5)),
+				).OnClick(func() { m.Selected.Set(path) }).
+					OnDrop(func(from string, _ ui.Point) { m.MovePath(from, path) }).
 					Children(func() {
-						ui.Icon(lucide.GripVertical()).Style(s.Size(14), s.MarginX(9), kit.ToneSecondary).Tooltip(m.tr("move")).Drag(i)
-						check := ui.NewSignal(f.Checked)
-						kit.Checkbox(check, "").Label(f.Values["filename"]).Style(s.Width(26)).OnChange(func() { m.Check(i, check.Peek()) })
-						n := strconv.Itoa(i + 1)
-						if slot.Track == nil && matched {
-							n = "--"
-						}
-						ui.Text(n).Style(s.Width(46), kit.TextCaption, kit.ToneSecondary)
-						for _, k := range columns {
-							value := f.Values[k]
-							tip := value
-							if k == "filename" {
-								tip = f.Path
-							}
-							ui.Text(value).Style(cell(k), kit.TextEllipsis, s.When(k == "filename", kit.TextMedium)).Tooltip(tip)
+						ui.Icon(lucide.GripVertical()).Style(s.Size(14), s.MarginX(9), kit.ToneSecondary).Tooltip(m.tr("move")).Drag(path)
+						kit.Checkbox(check, "").Label(filename).Style(s.Width(26)).OnChange(func() { m.CheckPath(path, check.Peek()) })
+						ui.Text(rowNum).Style(s.Width(46), kit.TextCaption, kit.ToneSecondary)
+						for _, k := range config.Columns {
+							ui.Show(m.Columns[k], func() {
+								val := filename
+								if k != "filename" {
+									val = ui.NewMemo(func() string {
+										i := rowIdx.Get()
+										files := m.Files.Get()
+										if i < 0 || i >= len(files) {
+											return ""
+										}
+										return files[i].Values[k]
+									})
+								}
+								el := ui.Text(val).Style(cell(k), kit.TextEllipsis, s.When(k == "filename", kit.TextMedium))
+								if k == "filename" {
+									el.Tooltip(path)
+								} else {
+									el.Tooltip(val)
+								}
+							})
 						}
 					})
-			}
+			})
 		})
 	})
 }

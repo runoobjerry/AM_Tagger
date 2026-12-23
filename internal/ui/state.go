@@ -180,12 +180,45 @@ func (m *Model) Move(from, to int) {
 
 func (m *Model) Check(index int, checked bool) {
 	files := slices.Clone(m.Files.Peek())
+	changed := false
 	for i := range files {
-		if index < 0 || i == index {
+		if (index < 0 || i == index) && files[i].Checked != checked {
 			files[i].Checked = checked
+			changed = true
 		}
 	}
+	if !changed {
+		return
+	}
 	m.Files.Set(files)
+}
+
+func (m *Model) CheckPath(path string, checked bool) {
+	for i, f := range m.Files.Peek() {
+		if f.Path == path {
+			m.Check(i, checked)
+			return
+		}
+	}
+}
+
+func (m *Model) MovePath(from, to string) {
+	if from == to {
+		return
+	}
+	files := m.Files.Peek()
+	fromIdx, toIdx := -1, -1
+	for i, f := range files {
+		if f.Path == from {
+			fromIdx = i
+		}
+		if f.Path == to {
+			toIdx = i
+		}
+	}
+	if fromIdx >= 0 && toIdx >= 0 {
+		m.Move(fromIdx, toIdx)
+	}
 }
 
 func (m *Model) ClearFiles() {

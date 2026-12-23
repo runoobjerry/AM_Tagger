@@ -32,7 +32,7 @@ func FormRow(label, desc string, control func()) {
 
 // Empty renders a centered empty-state placeholder. When title is non-empty, it renders
 // a hero tinted icon badge with title and description; otherwise it renders a compact icon and caption.
-func Empty(icon *ui.SVG, title, desc string) {
+func Empty[T ui.StringValue](icon *ui.SVG, title string, desc T) {
 	if title != "" {
 		ui.Column().Style(Grow, s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
 			ui.Box().Style(s.Size(72), s.Radius(22), s.Background(Tint), s.Align(s.Center), s.Justify(s.Center), s.MarginBottom(8)).Children(func() {
