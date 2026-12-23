@@ -5,7 +5,7 @@
   "version": "0.1.0",
   "main": "./cmd/am-tagger",
   "icon": "resources/icon.png",
-  "macos": { "minimumSystemVersion": "13.0" },
-  "windows": { "displayName": "AM Tagger" },
+  "macos": { "minimumSystemVersion": "13.0", "icon": "resources/icon.icns" },
+  "windows": { "displayName": "AM Tagger", "icon": "resources/icon.ico" },
   "out": "build"
 }
