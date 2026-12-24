@@ -22,14 +22,14 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err = os.MkdirAll(dirs.Logs, 0700); err != nil {
+	if err = os.MkdirAll(dirs.Logs, 0o700); err != nil {
 		log.Fatal(err)
 	}
-	output, err := os.OpenFile(filepath.Join(dirs.Logs, "app.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	output, err := os.OpenFile(filepath.Join(dirs.Logs, "app.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer output.Close()
+	defer func() { _ = output.Close() }()
 	logger := log.New(output, "", log.LstdFlags)
 	path := filepath.Join(dirs.Config, "config.yaml")
 	settings, err := config.Load(path)

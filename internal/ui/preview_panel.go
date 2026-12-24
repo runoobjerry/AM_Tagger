@@ -30,6 +30,7 @@ const (
 	previewLyrics
 )
 
+//nolint:gocyclo,funlen // declarative MyGo view mounts derived preview signals in a single pass
 func (m *Model) preview() {
 	tab := ui.NewSignal(0)
 	current := ui.NewMemoFunc(func() media.Slot {

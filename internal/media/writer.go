@@ -151,14 +151,15 @@ func (b Batch) Write(ctx context.Context, progress func(Progress)) Report {
 			if r.Err == nil {
 				r.Published, r.Err = b.write(j, covered)
 			}
-			if errors.Is(r.Err, errNoChanges) {
+			switch {
+			case errors.Is(r.Err, errNoChanges):
 				r.Status = "skipped"
 				r.Err = nil
 				report.Skipped++
-			} else if r.Err != nil {
+			case r.Err != nil:
 				r.Status = "failed"
 				report.Failed++
-			} else {
+			default:
 				r.Status = "success"
 				report.Success++
 			}
@@ -173,6 +174,7 @@ func (b Batch) Write(ctx context.Context, progress func(Progress)) Report {
 
 var errNoChanges = errors.New("no changes")
 
+//nolint:gocyclo // atomic copy, tag write, identity verification, and publish steps stay sequential in one pipeline
 func (b Batch) write(j job, covered map[string]bool) (bool, error) {
 	dir, old := filepath.Dir(j.File.Path), filepath.Base(j.File.Path)
 	var cover []byte
@@ -192,39 +194,39 @@ func (b Batch) write(j job, covered map[string]bool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	// TagLib needs a pathname. Isolate its copy in a private, same-volume directory.
 	work := ".am-" + rand.Text()
-	if err = root.Mkdir(work, 0700); err != nil {
+	if err = root.Mkdir(work, 0o700); err != nil {
 		return false, err
 	}
-	defer root.Remove(work)
+	defer func() { _ = root.Remove(work) }()
 	stage, err := root.OpenRoot(work)
 	if err != nil {
 		return false, err
 	}
-	defer stage.Close()
+	defer func() { _ = stage.Close() }()
 	var sidecars []string
 	if needCover {
-		defer stage.Remove("Cover.jpg")
-		if err = stage.WriteFile("Cover.jpg", cover, 0644); err != nil {
+		defer func() { _ = stage.Remove("Cover.jpg") }()
+		if err = stage.WriteFile("Cover.jpg", cover, 0o644); err != nil {
 			return false, err
 		}
 		sidecars = append(sidecars, "Cover.jpg")
 	}
 	if j.lyrics != "" {
 		data := j.Track.Lyrics.Render(b.Settings.Format, b.Settings.Precision)
-		defer stage.Remove(j.lyrics)
-		if err = stage.WriteFile(j.lyrics, []byte(data), 0644); err != nil {
+		defer func() { _ = stage.Remove(j.lyrics) }()
+		if err = stage.WriteFile(j.lyrics, []byte(data), 0o644); err != nil {
 			return false, err
 		}
 		sidecars = append(sidecars, j.lyrics)
 	}
 
 	published := false
-	if edit || old != j.target {
+	if edit || old != j.target { //nolint:nestif // copy, tag, re-verify, and exclusive publish must stay coupled to the staging cleanup scope
 		name := "audio" + filepath.Ext(old)
-		defer stage.Remove(name)
+		defer func() { _ = stage.Remove(name) }()
 		id, err := copyAudio(root, stage, old, name, j.File.info)
 		if err != nil {
 			return false, err
@@ -284,7 +286,7 @@ func copyAudio(root, stage *os.Root, old, name string, want os.FileInfo) (os.Fil
 	if err != nil {
 		return nil, err
 	}
-	defer src.Close()
+	defer func() { _ = src.Close() }()
 	info, err := src.Stat()
 	if err != nil {
 		return nil, err

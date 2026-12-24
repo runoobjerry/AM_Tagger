@@ -48,25 +48,25 @@ func TestAuth(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/us/browse":
-			fmt.Fprint(w, `<script type="module" src="/index.js"></script>`)
+			_, _ = fmt.Fprint(w, `<script type="module" src="/index.js"></script>`)
 		case "/index.js":
 			if scripts.Add(1) == 1 {
-				fmt.Fprint(w, "eyJhABC.fake.sig")
+				_, _ = fmt.Fprint(w, "eyJhABC.fake.sig")
 			} else {
-				fmt.Fprint(w, "eyJ0eXAiABC.fake.sig")
+				_, _ = fmt.Fprint(w, "eyJ0eXAiABC.fake.sig")
 			}
 		case "/v1/me/storefront":
 			if strings.Contains(r.Header.Get("Authorization"), "eyJh") {
-				w.WriteHeader(401)
+				w.WriteHeader(http.StatusUnauthorized)
 				return
 			}
 			if r.Header.Get("Media-User-Token") == fake {
-				http.Error(w, fake, 403)
+				http.Error(w, fake, http.StatusForbidden)
 				return
 			}
-			fmt.Fprint(w, `{"data":[{"id":"jp"}]}`)
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"jp"}]}`)
 		default:
-			http.Error(w, fake, 500)
+			http.Error(w, fake, http.StatusInternalServerError)
 		}
 	}))
 	defer server.Close()
@@ -104,8 +104,8 @@ func TestAuth(t *testing.T) {
 func TestFindJWTAcrossChunkBoundary(t *testing.T) {
 	const token = "eyJ0eXAiOiJKV1QiLCJhbGciOiJFUzI1NiJ9.payload1234567890.signature1234567890"
 	prefix := strings.Repeat("a", (64<<10)-13) + `"`
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, prefix+token+`";var rest=1;`)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, prefix+token+`";var rest=1;`)
 	}))
 	defer server.Close()
 	c := NewClient("")
@@ -123,11 +123,11 @@ func TestFetch(t *testing.T) {
 		switch r.URL.Path {
 		case "/v1/storefronts/sg":
 			sfCalls.Add(1)
-			fmt.Fprint(w, `{"data":[{"id":"sg","attributes":{"defaultLanguageTag":"en-GB","supportedLanguageTags":["en-GB","zh-Hans-CN"]}}]}`)
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"sg","attributes":{"defaultLanguageTag":"en-GB","supportedLanguageTags":["en-GB","zh-Hans-CN"]}}]}`)
 			return
 		case "/v1/me/storefront":
 			meCalls.Add(1)
-			fmt.Fprint(w, `{"data":[{"id":"jp"}]}`)
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"jp"}]}`)
 			return
 		}
 		if strings.HasSuffix(r.URL.Path, "/3") {
@@ -157,7 +157,7 @@ func TestFetch(t *testing.T) {
 			if r.Header.Get("Media-User-Token") == "" {
 				t.Error("missing user")
 			}
-			fmt.Fprint(w, `{"data":[{"relationships":{"tracks":{"data":[{"id":"other"},{"id":"42","relationships":{"lyrics":{"data":[{"attributes":{"ttml":"<tt><p>词</p></tt>"}}]}}}]}}}]}`)
+			_, _ = fmt.Fprint(w, `{"data":[{"relationships":{"tracks":{"data":[{"id":"other"},{"id":"42","relationships":{"lyrics":{"data":[{"attributes":{"ttml":"<tt><p>词</p></tt>"}}]}}}]}}}]}`)
 			return
 		default:
 			t.Error("region", r.URL.Path)
@@ -165,7 +165,7 @@ func TestFetch(t *testing.T) {
 		if r.Header.Get("Media-User-Token") != "" {
 			t.Error("unexpected user")
 		}
-		fmt.Fprintf(w, `{"data":[{"id":"1","attributes":{"name":"%[1]s"},"relationships":{"tracks":{"data":[{"id":"42","attributes":{"name":"%[1]s","genreNames":["国语流行","音乐"]},"relationships":{"credits":{"data":[{"relationships":{"credit-artists":{"data":[{"id":"9","attributes":{"name":"%[2]s","roleNames":[%[3]s]}}]}}}]}}}]}}}]}`, name, person, roles)
+		_, _ = fmt.Fprintf(w, `{"data":[{"id":"1","attributes":{"name":"%[1]s"},"relationships":{"tracks":{"data":[{"id":"42","attributes":{"name":"%[1]s","genreNames":["国语流行","音乐"]},"relationships":{"credits":{"data":[{"relationships":{"credit-artists":{"data":[{"id":"9","attributes":{"name":"%[2]s","roleNames":[%[3]s]}}]}}}]}}}]}}}]}`, name, person, roles)
 	}))
 	defer server.Close()
 	now := time.Now()
@@ -210,20 +210,20 @@ func TestFetchCreditsFallback(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/storefronts/cn":
-			fmt.Fprint(w, `{"data":[{"id":"cn","attributes":{"defaultLanguageTag":"zh-Hans-CN","supportedLanguageTags":["zh-Hans-CN","en-GB"]}}]}`)
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"cn","attributes":{"defaultLanguageTag":"zh-Hans-CN","supportedLanguageTags":["zh-Hans-CN","en-GB"]}}]}`)
 		case "/v1/catalog/cn/albums/1":
 			if r.URL.Query().Get("l") == "en-GB" {
 				if enCalls.Add(1) == 1 {
-					w.WriteHeader(500)
+					w.WriteHeader(http.StatusInternalServerError)
 					return
 				}
-				fmt.Fprint(w, `{"data":[{"id":"1","attributes":{"name":"Son of Sun"},"relationships":{"tracks":{"data":[{"id":"42","attributes":{"name":"Son of Sun"},"relationships":{"credits":{"data":[{"relationships":{"credit-artists":{"data":[{"id":"9","attributes":{"name":"Singer","roleNames":["Vocals"]}}]}}}]}}}]}}}]}`)
+				_, _ = fmt.Fprint(w, `{"data":[{"id":"1","attributes":{"name":"Son of Sun"},"relationships":{"tracks":{"data":[{"id":"42","attributes":{"name":"Son of Sun"},"relationships":{"credits":{"data":[{"relationships":{"credit-artists":{"data":[{"id":"9","attributes":{"name":"Singer","roleNames":["Vocals"]}}]}}}]}}}]}}}]}`)
 				return
 			}
-			fmt.Fprint(w, `{"data":[{"id":"1","attributes":{"name":"太阳之子"},"relationships":{"tracks":{"data":[{"id":"42","attributes":{"name":"太阳之子","genreNames":["国语流行","音乐"]},"relationships":{"credits":{"data":[{"relationships":{"credit-artists":{"data":[{"id":"9","attributes":{"name":"歌手","roleNames":["声乐"]}}]}}}]}}}]}}}]}`)
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"1","attributes":{"name":"太阳之子"},"relationships":{"tracks":{"data":[{"id":"42","attributes":{"name":"太阳之子","genreNames":["国语流行","音乐"]},"relationships":{"credits":{"data":[{"relationships":{"credit-artists":{"data":[{"id":"9","attributes":{"name":"歌手","roleNames":["声乐"]}}]}}}]}}}]}}}]}`)
 		default:
 			t.Error("unexpected path", r.URL.Path)
-			w.WriteHeader(404)
+			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
 	defer server.Close()

@@ -21,14 +21,18 @@ import (
 	"am-tagger/internal/config"
 )
 
-const website = "https://music.apple.com"
-const api = "https://amp-api.music.apple.com"
+const (
+	website = "https://music.apple.com"
+	api     = "https://amp-api.music.apple.com"
+)
 
-var jwt = regexp.MustCompile(`\beyJ[\w-]+\.[\w-]+\.[\w-]+`)
-var script = regexp.MustCompile(`(?i)<script[^>]+src=["']([^"']+\.js(?:\?[^"']*)?)["']`)
-var region = regexp.MustCompile(`^[a-z]{2}$`)
-var ErrAuth = errors.New("public authentication failed")
-var ErrRequest = errors.New("Apple Music request failed")
+var (
+	jwt        = regexp.MustCompile(`\beyJ[\w-]+\.[\w-]+\.[\w-]+`)
+	script     = regexp.MustCompile(`(?i)<script[^>]+src=["']([^"']+\.js(?:\?[^"']*)?)["']`)
+	region     = regexp.MustCompile(`^[a-z]{2}$`)
+	ErrAuth    = errors.New("public authentication failed")
+	ErrRequest = errors.New("Apple Music request failed") //nolint:staticcheck // ST1005: Apple Music is a proper noun
+)
 
 type statusError int
 
@@ -97,8 +101,8 @@ func (c *Client) do(ctx context.Context, address, bearer, user string) (*http.Re
 		}
 		return nil, ErrRequest
 	}
-	if resp.StatusCode != 200 {
-		resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		_ = resp.Body.Close()
 		return nil, statusError(resp.StatusCode)
 	}
 	return resp, nil
@@ -109,7 +113,7 @@ func (c *Client) get(ctx context.Context, address, bearer, user string) ([]byte,
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if err != nil {
 		if ctx.Err() != nil {
@@ -125,7 +129,7 @@ func (c *Client) decode(ctx context.Context, address, bearer, user string, dst a
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if err = json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(dst); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -156,7 +160,7 @@ func (c *Client) findJWT(ctx context.Context, address string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	const chunk = 64 << 10
 	const overlap = 4 << 10
 	r := io.LimitReader(resp.Body, 32<<20)
@@ -260,7 +264,11 @@ func (c *Client) loadPublic(ctx context.Context, stale string) (string, error) {
 		if r.Err != nil {
 			return "", r.Err
 		}
-		return r.Val.(string), nil
+		tok, ok := r.Val.(string)
+		if !ok {
+			return "", ErrAuth
+		}
+		return tok, nil
 	}
 }
 

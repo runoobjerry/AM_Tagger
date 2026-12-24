@@ -6,9 +6,11 @@ import (
 	"path/filepath"
 )
 
-var ErrPath = errors.New("unsafe media path")
-var ErrChanged = errors.New("source file changed")
-var ErrConflict = errors.New("target already exists")
+var (
+	ErrPath     = errors.New("unsafe media path")
+	ErrChanged  = errors.New("source file changed")
+	ErrConflict = errors.New("target already exists")
+)
 
 func inspect(root, path string) (os.FileInfo, error) {
 	rel, err := filepath.Rel(root, path)
@@ -32,11 +34,11 @@ func inspect(root, path string) (os.FileInfo, error) {
 		}
 	}
 	// On Windows Lstat loads the file ID lazily. Capture it now from the handle.
-	f, err := os.Open(path)
+	f, err := os.Open(path) //nolint:gosec // G304: path was validated component-by-component above
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	return f.Stat()
 }
 
@@ -48,7 +50,7 @@ func (f File) check() error {
 	if f.info == nil || !os.SameFile(f.info, info) || info.Size() != f.info.Size() || !info.ModTime().Equal(f.info.ModTime()) {
 		return ErrChanged
 	}
-	if info.Mode().Perm()&0222 == 0 {
+	if info.Mode().Perm()&0o222 == 0 {
 		return os.ErrPermission
 	}
 	return nil

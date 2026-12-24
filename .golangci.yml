@@ -1,0 +1,165 @@
+# Configuration for golangci-lint v2, adapted from samber/cc-skills-golang@golang-lint.
+# Run locally:
+#   CGO_ENABLED=0 golangci-lint config verify
+#   CGO_ENABLED=0 golangci-lint run ./...
+#   CGO_ENABLED=0 GOOS=windows GOARCH=amd64 golangci-lint run ./...
+#   CGO_ENABLED=0 golangci-lint fmt ./...
+version: "2"
+
+run:
+  concurrency: 4
+  timeout: 5m
+  tests: true
+
+issues:
+  max-issues-per-linter: 0 # report all issues
+  max-same-issues: 50
+
+linters:
+  enable:
+    # correctness
+    - govet           # built-in checker: copylocks, printf formats, struct tags, unreachable code
+    - staticcheck     # extensive static analysis: deprecated APIs, common mistakes, simplifications
+    - unused          # unused variables, functions, types
+    - errcheck        # unchecked error returns and type assertions
+    - errorlint       # correct use of errors.Is/As and %w wrapping
+    - nilerr          # returning nil error when err is non-nil
+    - forcetypeassert # type assertions without comma-ok check
+    - copyloopvar     # loop variable copy issues (Go 1.22+)
+    - durationcheck   # detect time.Duration * time.Duration bugs
+    - reassign        # package-level variable reassignment
+    # style
+    - gocritic        # opinionated style: unnecessary conversions, range copies, redundant code
+    - revive          # naming conventions, shadowed builtins, unused parameters, control flow
+    - whitespace      # trailing whitespace, unnecessary blank lines
+    - godot           # comments on exported symbols end with a period
+    - misspell        # common English misspellings in identifiers and comments
+    - dupword         # duplicate words in comments and strings
+    - predeclared     # shadowing Go built-ins (len, cap, error, clear, close)
+    - errname         # error type/var naming conventions (ErrFoo, FooError)
+    - asciicheck      # non-ASCII identifiers (prevents homoglyph/trojan source attacks)
+    # complexity
+    - gocyclo         # cyclomatic complexity threshold
+    - nestif          # deeply nested if/else chains
+    - funlen          # function length limits (lines and statements)
+    - dupl            # code duplication detection
+    # performance
+    - perfsprint      # faster alternatives to fmt.Sprintf
+    - unconvert       # unnecessary type conversions
+    - ineffassign     # assignments to variables never read
+    - goconst         # repeated literals that should be constants
+    # security & resources
+    - gosec           # security scanner: credentials, weak crypto, path traversal, unsafe usage
+    - bidichk         # dangerous bidirectional Unicode sequences (CVE-2021-42574)
+    - bodyclose       # unclosed HTTP response bodies
+    - noctx           # HTTP requests missing context.Context
+    - containedctx    # context.Context stored in struct fields
+    - fatcontext      # context.WithValue/WithCancel in loops
+    # testing
+    - thelper         # test helpers missing t.Helper()
+    - usetesting      # use t.Setenv/t.TempDir instead of os equivalents in tests
+    # modernization & meta
+    - modernize       # old patterns replaceable with newer Go features
+    - intrange        # range over integer instead of C-style loop (Go 1.22+)
+    - usestdlibvars   # use stdlib constants instead of hardcoded values
+    - exhaustive      # switch statements not covering all enum values
+    - nolintlint      # enforces specific linter name and justification on //nolint directives
+
+  disable:
+    # ecosystem linters unused by this desktop app
+    - sqlclosecheck # no database/sql usage
+    - rowserrcheck  # no database/sql usage
+    - sloglint      # uses stdlib log, not log/slog
+    - loggercheck   # no zap/slog/logr structured logger
+    - testifylint   # uses stdlib testing, not testify
+    - exptostd      # no golang.org/x/exp dependency
+    # rules incompatible with AM Tagger's codebase & MyGo UI runtime
+    - wsl_v5       # enforces aggressive blank lines that clash with compact MyGo declarative UI views
+    - paralleltest # UI tests share MyGo runtime state and several tests use t.Setenv
+    # standard exclusions per samber/cc-skills-golang
+    - lll                      # line length — handled by gofumpt
+    - prealloc                 # high false-positive rate; optimize after profiling
+    - wrapcheck                # forces wrapping all external errors — too noisy as a default
+    - err113                   # forces package-level sentinel errors — too opinionated
+    - mnd                      # magic number detector — noisy for UI dimensions and HTTP/media constants
+    - iface                    # interface pollution detector — too opinionated
+    - nakedret                 # overlaps with funlen
+    - noinlineerr              # bans idiomatic `if err := ...; err != nil`
+    - gocognit                 # redundant with gocyclo + nestif
+    - cyclop                   # redundant with gocyclo
+    - depguard                 # requires per-project allow/deny lists
+    - goheader                 # no mandatory license header in source files
+    - importas                 # no repo-wide import alias rules
+    - funcorder                # too opinionated for declarative UI & helper grouping
+    - godoclint                # overlaps with godot and revive
+    - varnamelen               # Go favors concise local names
+    - exhaustruct              # breaks Go zero-value struct idiom (especially UI options/styles)
+    - gochecknoglobals         # valid package-level UI tokens, icon caches, and regexps
+    - gochecknoinits           # valid platform font registration in init()
+    - unparam                  # medium false-positive rate with callbacks/interfaces
+    - makezero                 # noisy, often wrong about intent
+    - testpackage              # white-box tests intentionally exercise internal state
+    - embeddedstructfieldcheck # minor style, not worth enforcing
+    - iotamixing               # very rare issue
+    - unqueryvet               # no SQL usage
+    - recvcheck                # overlaps with gocritic
+    - mirror                   # very few real hits
+    - protogetter              # no protobuf usage
+    - spancheck                # no OpenTelemetry usage
+    - zerologlint              # no zerolog usage
+
+  exclusions:
+    generated: lax
+    presets:
+      # All packages are internal/cmd (not a public Go library); do not require doc comments on every symbol.
+      - comments
+    paths:
+      - vendor$
+      - third_party$
+      - testdata$
+    rules:
+      # Tests use temp fixtures, mock credentials, and long end-to-end scenarios.
+      - path: _test\.go
+        linters:
+          - dupl
+          - funlen
+          - goconst
+          - gocyclo
+          - gosec
+          - nestif
+
+  settings:
+    dupl:
+      threshold: 100
+    errcheck:
+      check-type-assertions: true
+    funlen:
+      lines: 120
+      statements: 80
+    goconst:
+      min-len: 3
+      min-occurrences: 6
+    gocyclo:
+      min-complexity: 25
+    nestif:
+      min-complexity: 6
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+
+formatters:
+  enable:
+    - gofumpt   # superset of gofmt with stricter canonical formatting
+    - goimports # keeps imports sorted and grouped cleanly
+  settings:
+    gofumpt:
+      module-path: am-tagger
+    goimports:
+      local-prefixes:
+        - am-tagger
+  exclusions:
+    generated: lax
+    paths:
+      - vendor$
+      - third_party$
+      - testdata$

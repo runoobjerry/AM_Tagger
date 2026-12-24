@@ -11,11 +11,13 @@ import (
 	"am-tagger/internal/applemusic"
 )
 
-var Presets = []string{"{track:02d} - {title}", "{disc}-{track:02d} {title}", "{artist} - {title}", "{title}"}
-var Placeholders = []string{"{title}", "{artist}", "{album}", "{album_artist}", "{track}", "{track:02d}", "{track_total}", "{disc}", "{disc_total}"}
-var placeholder = regexp.MustCompile(`\{([a-z_]+)(?::0([1-9])d)?\}`)
-var reserved = regexp.MustCompile(`(?i)^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³]) *(?:\.|$)`)
-var ErrTemplate = errors.New("invalid filename template")
+var (
+	Presets      = []string{"{track:02d} - {title}", "{disc}-{track:02d} {title}", "{artist} - {title}", "{title}"}
+	Placeholders = []string{"{title}", "{artist}", "{album}", "{album_artist}", "{track}", "{track:02d}", "{track_total}", "{disc}", "{disc_total}"}
+	placeholder  = regexp.MustCompile(`\{([a-z_]+)(?::0([1-9])d)?\}`)
+	reserved     = regexp.MustCompile(`(?i)^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³]) *(?:\.|$)`)
+	ErrTemplate  = errors.New("invalid filename template")
+)
 
 func Filename(template string, a *applemusic.Album, s Slot) (string, error) {
 	t := s.Track

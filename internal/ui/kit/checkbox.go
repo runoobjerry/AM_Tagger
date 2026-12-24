@@ -41,6 +41,7 @@ func checkControl(base ui.Element, text, ariaLabel string, state func() ui.Check
 					ui.Icon(lucide.Check()).Style(s.Size(12))
 				case ui.CheckMixed:
 					ui.Icon(lucide.Minus()).Style(s.Size(12))
+				case ui.CheckOff:
 				}
 			})
 		})

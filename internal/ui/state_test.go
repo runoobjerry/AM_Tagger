@@ -14,6 +14,7 @@ import (
 )
 
 func mounted(t *testing.T) (*Model, *ui.Tester, func()) {
+	t.Helper()
 	queue := make(chan func())
 	m := New(config.Defaults(), filepath.Join(t.TempDir(), "config.yaml"), "0.1.0", applemusic.NewClient(""), func(fn func()) { queue <- fn })
 	tt := ui.NewTester(m.View, 1280, 800)
@@ -36,6 +37,7 @@ func mounted(t *testing.T) (*Model, *ui.Tester, func()) {
 }
 
 func tracks(t *testing.T, m *Model, step func()) {
+	t.Helper()
 	raw, err := os.ReadFile("../../testdata/silence.m4a")
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +47,7 @@ func tracks(t *testing.T, m *Model, step func()) {
 		t.Fatal(err)
 	}
 	for _, n := range []string{"2.m4a", "10.m4a", "1.m4a"} {
-		if err = os.WriteFile(filepath.Join(dir, n), raw, 0644); err != nil {
+		if err = os.WriteFile(filepath.Join(dir, n), raw, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}

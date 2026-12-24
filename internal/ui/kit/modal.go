@@ -56,7 +56,7 @@ type ModalSpec struct {
 	Padding  float32
 	Gap      float32
 	CanClose func() bool
-	Body     func(close func())
+	Body     func(dismiss func())
 }
 
 // ModalHost mounts a set of mutually exclusive dialogs keyed by active.

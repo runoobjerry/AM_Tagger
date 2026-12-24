@@ -21,31 +21,31 @@ type Toast struct {
 	Args        map[string]any
 }
 type Model struct {
-	Checking                                     *ui.Signal[bool]
-	Storefront                                   *ui.Signal[string]
-	update                                       func(func())
-	fetch                                        func(context.Context, applemusic.Request) (*applemusic.Album, error)
-	validate                                     func(context.Context, string) (string, error)
-	clearCache                                   func()
-	path                                         string
-	Version                                      string
-	URL, Region, Locale, Format, Template        *ui.Signal[string]
-	Rename, Download, Clear, SkipConfirm         *ui.Signal[bool]
-	Fields, Columns                              map[string]*ui.Signal[bool]
-	Language, Theme, User                        *ui.Signal[string]
-	Precision                                    *ui.Signal[int]
-	Files                                        *ui.Signal[[]media.File]
-	Album                                        *ui.Signal[*applemusic.Album]
-	Cover                                        *ui.Signal[*ui.Bitmap]
-	Slots                                        *ui.Memo[[]media.Slot]
-	Selected, SortKey                            *ui.Signal[string]
-	Desc, Preview, Fetching, Importing           *ui.Signal[bool]
-	Notice                                       *ui.Signal[*Toast]
-	Dialog                                       *ui.Signal[string]
-	Writing                                      *ui.Signal[bool]
-	Progress                                     *ui.Signal[media.Progress]
-	Report                                       *ui.Signal[*media.Report]
-	cancel                                       context.CancelFunc
+	Checking                              *ui.Signal[bool]
+	Storefront                            *ui.Signal[string]
+	update                                func(func())
+	fetch                                 func(context.Context, applemusic.Request) (*applemusic.Album, error)
+	validate                              func(context.Context, string) (string, error)
+	clearCache                            func()
+	path                                  string
+	Version                               string
+	URL, Region, Locale, Format, Template *ui.Signal[string]
+	Rename, Download, Clear, SkipConfirm  *ui.Signal[bool]
+	Fields, Columns                       map[string]*ui.Signal[bool]
+	Language, Theme, User                 *ui.Signal[string]
+	Precision                             *ui.Signal[int]
+	Files                                 *ui.Signal[[]media.File]
+	Album                                 *ui.Signal[*applemusic.Album]
+	Cover                                 *ui.Signal[*ui.Bitmap]
+	Slots                                 *ui.Memo[[]media.Slot]
+	Selected, SortKey                     *ui.Signal[string]
+	Desc, Preview, Fetching, Importing    *ui.Signal[bool]
+	Notice                                *ui.Signal[*Toast]
+	Dialog                                *ui.Signal[string]
+	Writing                               *ui.Signal[bool]
+	Progress                              *ui.Signal[media.Progress]
+	Report                                *ui.Signal[*media.Report]
+	cancel                                context.CancelFunc
 }
 
 func New(s config.Settings, path, version string, c *applemusic.Client, update func(func())) *Model {
@@ -73,7 +73,7 @@ func New(s config.Settings, path, version string, c *applemusic.Client, update f
 		Precision:   ui.NewSignal(s.Precision),
 		Fields:      map[string]*ui.Signal[bool]{},
 		Columns:     map[string]*ui.Signal[bool]{},
-		Files:       ui.NewSignalFunc([]media.File(nil), func(a, b []media.File) bool { return false }),
+		Files:       ui.NewSignalFunc([]media.File(nil), func(_, _ []media.File) bool { return false }),
 		Album:       ui.NewSignal[*applemusic.Album](nil),
 		Cover:       ui.NewSignal[*ui.Bitmap](nil),
 		Selected:    ui.NewSignal(""),
@@ -94,7 +94,7 @@ func New(s config.Settings, path, version string, c *applemusic.Client, update f
 	for _, k := range config.Columns {
 		m.Columns[k] = ui.NewSignal(s.Columns[k])
 	}
-	m.Slots = ui.NewMemoFunc(func() []media.Slot { return media.Match(m.Files.Get(), m.Album.Get()) }, func(a, b []media.Slot) bool { return false })
+	m.Slots = ui.NewMemoFunc(func() []media.Slot { return media.Match(m.Files.Get(), m.Album.Get()) }, func(_, _ []media.Slot) bool { return false })
 	return m
 }
 
@@ -305,7 +305,6 @@ func (m *Model) Fetch() {
 					img = nil
 				}
 			}
-			data = nil
 		}
 		m.update(func() {
 			m.Fetching.Set(false)

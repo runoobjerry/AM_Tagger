@@ -39,7 +39,7 @@ func sample(t *testing.T, files ...string) Batch {
 	l, err := applemusic.ParseLyrics(`<tt><songwriter>W</songwriter><p begin="2.345">歌</p></tt>`)
 	must(t, err)
 	for i, f := range files {
-		must(t, os.WriteFile(filepath.Join(dir, f), raw, 0644))
+		must(t, os.WriteFile(filepath.Join(dir, f), raw, 0o644))
 		a.Tracks = append(a.Tracks, applemusic.Track{Title: "春", Artist: "A, B", Composer: "C & D", Genre: "Pop", Number: i + 1, Total: len(files), Disc: 1, Discs: 1, ISRC: "XX", Lyrics: l, Credits: map[string][]string{"Guitar": {"Jim", "Ada"}}})
 	}
 	fs, err := Scan([]string{dir})
@@ -185,7 +185,7 @@ func TestNamesAndLyrics(t *testing.T) {
 		}
 		b.Settings.Template = "{title}"
 		p := filepath.Join(s.File.Root, base+"."+format)
-		must(t, os.WriteFile(p, []byte("old"), 0644))
+		must(t, os.WriteFile(p, []byte("old"), 0o644))
 		r := b.Write(t.Context(), nil)
 		must(t, r.Items[0].Err)
 		data, err := os.ReadFile(p)
@@ -207,7 +207,7 @@ func TestConflictAndPath(t *testing.T) {
 	}
 	b.Files = b.Files[:1]
 	dest := filepath.Join(b.Files[0].Root, "春.m4a")
-	must(t, os.WriteFile(dest, []byte("old"), 0644))
+	must(t, os.WriteFile(dest, []byte("old"), 0o644))
 	if r := b.Write(t.Context(), nil); !errors.Is(r.Items[0].Err, ErrConflict) {
 		t.Fatal(r)
 	}
@@ -222,7 +222,7 @@ func TestConflictAndPath(t *testing.T) {
 		if runtime.GOOS != "windows" {
 			t.Fatal(err)
 		}
-		must(t, exec.Command("cmd.exe", "/c", "mklink", "/J", link, outside.Root).Run())
+		must(t, exec.CommandContext(t.Context(), "cmd.exe", "/c", "mklink", "/J", link, outside.Root).Run())
 	}
 	outside.Path = filepath.Join(link, "3.m4a")
 	outside.Root = b.Files[0].Root
@@ -262,7 +262,7 @@ func TestReplacedWithSameAttributes(t *testing.T) {
 	raw, err := os.ReadFile(f.Path)
 	must(t, err)
 	must(t, os.Rename(f.Path, f.Path+".bak"))
-	must(t, os.WriteFile(f.Path, raw, 0644))
+	must(t, os.WriteFile(f.Path, raw, 0o644))
 	must(t, os.Chtimes(f.Path, f.info.ModTime(), f.info.ModTime()))
 	r := b.Write(t.Context(), nil)
 	if !errors.Is(r.Items[0].Err, ErrChanged) {
@@ -292,7 +292,7 @@ func TestTempIdentityAndNoOverwrite(t *testing.T) {
 	replacement := filepath.Join(f.Root, "replacement.m4a")
 	raw, err := os.ReadFile(f.Path)
 	must(t, err)
-	must(t, os.WriteFile(replacement, raw, 0644))
+	must(t, os.WriteFile(replacement, raw, 0o644))
 	if err := checkTemp(f.Root, replacement, f.info); !errors.Is(err, ErrChanged) {
 		t.Fatal(err)
 	}
@@ -301,13 +301,13 @@ func TestTempIdentityAndNoOverwrite(t *testing.T) {
 	name := "01 - 春"
 	target := filepath.Join(f.Root, name+".m4a")
 	lyrics := filepath.Join(f.Root, name+".lrc")
-	must(t, os.WriteFile(lyrics, []byte("keep"), 0644))
+	must(t, os.WriteFile(lyrics, []byte("keep"), 0o644))
 	if len(b.Preflight()) != 0 {
 		t.Fatal("unexpected conflict")
 	}
 	r := b.Write(t.Context(), func(p Progress) {
 		if p.Done == 0 {
-			must(t, os.WriteFile(target, []byte("new target"), 0644))
+			must(t, os.WriteFile(target, []byte("new target"), 0o644))
 		}
 	})
 	if !errors.Is(r.Items[0].Err, ErrConflict) {

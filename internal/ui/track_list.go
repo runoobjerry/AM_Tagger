@@ -98,6 +98,7 @@ func columnCellStyle(key string) s.Attr {
 	return trackCellNarrow
 }
 
+//nolint:gocyclo,funlen // declarative MyGo list view binds row selection, columns, and drag reorder in a single mount
 func (m *Model) rows() {
 	paths := ui.NewMemoFunc(func() []string {
 		files := m.Files.Get()

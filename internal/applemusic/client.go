@@ -3,6 +3,7 @@ package applemusic
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -13,12 +14,14 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-type Request struct{ URL, Region, Locale, User string }
-type entry struct {
-	request Request
-	expires time.Time
-	album   *Album
-}
+type (
+	Request struct{ URL, Region, Locale, User string }
+	entry   struct {
+		request Request
+		expires time.Time
+		album   *Album
+	}
+)
 
 type Artwork struct {
 	URL           string
@@ -40,8 +43,10 @@ type Track struct {
 	Lyrics                                         Lyrics
 }
 
-var albumPath = regexp.MustCompile(`^/([a-z]{2})/album/(?:[^/]+/)?([0-9]+)/?$`)
-var ErrLink = errors.New("invalid Apple Music album URL")
+var (
+	albumPath = regexp.MustCompile(`^/([a-z]{2})/album/(?:[^/]+/)?([0-9]+)/?$`)
+	ErrLink   = errors.New("invalid Apple Music album URL")
+)
 
 func ParseURL(link string) (string, string, error) {
 	u, err := url.Parse(strings.TrimSpace(link))
@@ -92,7 +97,7 @@ func (c *Client) Fetch(ctx context.Context, r Request) (*Album, error) {
 		loc, err := c.englishLocale(gctx, r.Region)
 		if err != nil {
 			creditsUnavailable = true
-			return nil
+			return nil //nolint:nilerr // degrade by omitting English credits without aborting the main fetch
 		}
 		if strings.EqualFold(r.Locale, loc.tag) || (r.Locale == "" && loc.isDefault) {
 			reuseLocal = true
@@ -101,7 +106,7 @@ func (c *Client) Fetch(ctx context.Context, r Request) (*Album, error) {
 		result, err := c.catalog(gctx, "", r.Region, loc.tag, id)
 		if err != nil {
 			creditsUnavailable = true
-			return nil
+			return nil //nolint:nilerr // degrade by omitting English credits without aborting the main fetch
 		}
 		en = result
 		return nil
@@ -206,9 +211,7 @@ func (c *Client) catalog(ctx context.Context, user, sf, locale, id string) (reso
 			return resource{}, ErrRequest
 		}
 		params := next.Query()
-		for k, v := range q {
-			params[k] = v
-		}
+		maps.Copy(params, q)
 		address = c.api + next.EscapedPath() + "?" + params.Encode()
 	}
 	if len(tracks.Data) == 0 {

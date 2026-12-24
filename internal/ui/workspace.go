@@ -17,6 +17,7 @@ import (
 
 //go:embed i18n/*.json
 var messages embed.FS
+
 var catalog = func() *i18n.Catalog {
 	dir, err := fs.Sub(messages, "i18n")
 	if err != nil {

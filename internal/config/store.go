@@ -36,8 +36,10 @@ func Directories(base string) (Paths, error) {
 	return Paths{filepath.Join(conf, "AM Tagger"), cache, logs}, nil
 }
 
-var Fields = []string{"title", "artist", "album", "album_artist", "composer", "genre", "date", "track", "disc", "isrc", "upc", "label", "copyright", "cover", "lyrics", "credits"}
-var Columns = []string{"filename", "title", "artist", "album", "album_artist", "genre", "year", "track", "track_total", "disc", "disc_total"}
+var (
+	Fields  = []string{"title", "artist", "album", "album_artist", "composer", "genre", "date", "track", "disc", "isrc", "upc", "label", "copyright", "cover", "lyrics", "credits"}
+	Columns = []string{"filename", "title", "artist", "album", "album_artist", "genre", "year", "track", "track_total", "disc", "disc_total"}
+)
 
 type Settings struct {
 	Theme, Language, Region, Locale      string
@@ -71,7 +73,7 @@ func Defaults() Settings {
 
 func Load(path string) (Settings, error) {
 	s := Defaults()
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) //nolint:gosec // G304: path is the resolved local config file path
 	if errors.Is(err, os.ErrNotExist) {
 		return s, Save(path, s)
 	}
@@ -91,14 +93,14 @@ func Save(path string, value any) error {
 		return err
 	}
 	dir := filepath.Dir(path)
-	if err = os.MkdirAll(dir, 0700); err != nil {
+	if err = os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	f, err := os.CreateTemp(dir, ".am-*")
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
+	defer func() { _ = os.Remove(f.Name()) }()
 	_, err = f.Write(data)
 	if e := f.Close(); err == nil {
 		err = e

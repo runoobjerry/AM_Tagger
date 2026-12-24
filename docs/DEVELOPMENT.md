@@ -8,6 +8,7 @@
 | --- | --- |
 | [Go](https://go.dev/doc/install) | 使用 [go.mod](../go.mod) 指定的 Go 版本，当前为 1.27.4。CI 从同一文件读取工具链版本。 |
 | [MyGo](https://github.com/egoist/mygo/blob/main/docs/cli.md) | 通过 `go tool mygo` 调用 [go.mod](../go.mod) 锁定的 CLI。原生界面只需 Go 工具链。 |
+| [golangci-lint](https://golangci-lint.run/) | v2（当前 CI 使用 v2.15），按 [.golangci.yml](../.golangci.yml) 执行代码规范与静态检查。 |
 | C 编译器 | 仅在本机执行 `go test -race` 时使用。Windows 需要 Go 竞态检测支持的 GCC，macOS 可使用 Xcode Command Line Tools。 |
 
 ### 预览原生界面
@@ -51,6 +52,8 @@ try {
         $env:GOOS, $env:GOARCH = $target.Split('/')
         go vet ./...
         if ($LASTEXITCODE -ne 0) { throw "go vet failed for $target" }
+        golangci-lint run ./...
+        if ($LASTEXITCODE -ne 0) { throw "golangci-lint failed for $target" }
     }
 } finally {
     Remove-Item Env:GOOS, Env:GOARCH
@@ -66,10 +69,15 @@ CGO_ENABLED=0 go test ./...
 CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go vet ./...
 CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go vet ./...
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go vet ./...
+CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 golangci-lint run ./...
+CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 golangci-lint run ./...
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 golangci-lint run ./...
 CGO_ENABLED=0 go tool mygo vet .
 ```
 
-测试使用本地 HTTP 服务、虚构凭据和静音媒体样本。GitHub Actions 在 Windows x64 和 macOS ARM64 上运行本机 Go 测试，并检查三个目标平台的 Go 代码及 MyGo 视图。`darwin/amd64` 仅用于静态检查。目标系统上的图形窗口与真实 Apple Music 请求需单独验收。
+提交前可运行 `CGO_ENABLED=0 golangci-lint fmt ./...` 统一格式化源码。
+
+测试使用本地 HTTP 服务、虚构凭据和静音媒体样本。[Lint 工作流](../.github/workflows/lint.yml) 在推送到 `main` 和 Pull Request 时对三个目标平台运行 `golangci-lint`、`go vet` 与 `mygo vet`；[Release 工作流](../.github/workflows/release.yml) 在 Windows x64 和 macOS ARM64 上运行本机 Go 测试并打包。`darwin/amd64` 仅用于静态检查。目标系统上的图形窗口与真实 Apple Music 请求需单独验收。
 
 ## 版本管理
 

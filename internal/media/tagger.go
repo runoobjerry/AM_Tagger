@@ -33,7 +33,7 @@ func DownloadCoverSized(ctx context.Context, a applemusic.Artwork, maxSide int) 
 	address := strings.NewReplacer("{w}", strconv.Itoa(w), "{h}", strconv.Itoa(h), "{f}", "jpg").Replace(a.URL)
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", address, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, ErrCover
 	}
@@ -44,8 +44,8 @@ func DownloadCoverSized(ctx context.Context, a applemusic.Artwork, maxSide int) 
 		}
 		return nil, ErrCover
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
 		return nil, ErrCover
 	}
 	b, err := readLimited(resp.Body, resp.ContentLength, 64<<20)
@@ -151,9 +151,9 @@ func tagsFor(a *applemusic.Album, t *applemusic.Track, s config.Settings) map[st
 	return tags
 }
 
-func writeTags(path string, tags map[string][]string, clear bool, cover []byte) error {
+func writeTags(path string, tags map[string][]string, clearExisting bool, cover []byte) error {
 	var opt taglib.WriteOption
-	if clear {
+	if clearExisting {
 		opt = taglib.Clear
 		props, err := taglib.ReadProperties(path)
 		if err != nil {
@@ -165,7 +165,7 @@ func writeTags(path string, tags map[string][]string, clear bool, cover []byte) 
 			}
 		}
 	}
-	if len(tags) > 0 || clear {
+	if len(tags) > 0 || clearExisting {
 		if err := taglib.WriteTags(path, tags, opt); err != nil {
 			return err
 		}
