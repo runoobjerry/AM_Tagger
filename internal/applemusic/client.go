@@ -70,13 +70,25 @@ type Track struct {
 }
 
 var (
+	albumID   = regexp.MustCompile(`^[0-9]+$`)
 	albumPath = regexp.MustCompile(`^/([a-z]{2})/album/(?:[^/]+/)?([0-9]+)/?$`)
 	ErrLink   = errors.New("invalid Apple Music album URL")
 )
 
 func ParseURL(link string) (string, string, error) {
-	u, err := url.Parse(strings.TrimSpace(link))
-	if err != nil || u.Scheme != "https" || (u.Host != "music.apple.com" && u.Host != "beta.music.apple.com") || u.User != nil {
+	raw := strings.TrimSpace(link)
+	if albumID.MatchString(raw) {
+		return "", raw, nil
+	}
+	if !strings.Contains(raw, "://") {
+		raw = "https://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
+		return "", "", ErrLink
+	}
+	host := strings.ToLower(u.Hostname())
+	if host != "music.apple.com" && !strings.HasSuffix(host, ".music.apple.com") {
 		return "", "", ErrLink
 	}
 	m := albumPath.FindStringSubmatch(u.Path)

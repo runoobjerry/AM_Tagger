@@ -6,7 +6,7 @@
   "common.on": "开启",
   "common.off": "关闭",
 
-  "toolbar.url": "粘贴 Apple Music 专辑链接",
+  "toolbar.url": "粘贴 Apple Music 专辑链接或 ID",
   "toolbar.fetch": "获取元数据",
   "toolbar.fetching": "获取中",
   "toolbar.write": "写入",
@@ -136,7 +136,7 @@
   "toast.creditsError": "已获取元数据，制作人员不可用",
   "toast.coverError": "已获取元数据，封面不可用",
   "toast.requestError": "获取基础元数据失败，请检查网络、专辑和所选区域",
-  "toast.linkError": "请填写有效的 Apple Music 专辑链接",
+  "toast.linkError": "请填写有效的 Apple Music 专辑链接或 ID",
   "toast.authError": "认证失败，请稍后重试",
   "toast.saveError": "保存设置失败，请检查配置目录权限",
   "toast.scanError": "部分文件读取失败，请检查格式和权限",

@@ -181,11 +181,26 @@ func TestLinks(t *testing.T) {
 			t.Fatal(p)
 		}
 	}
-	if _, _, err := ParseURL("https://music.apple.com.example/sg/album/1"); err == nil {
-		t.Fatal("host")
+	for _, bad := range []string{"", "   ", "https://music.apple.com.example/sg/album/1", "https://notmusic.apple.com/sg/album/1", "ftp://music.apple.com/sg/album/1", "https://music.apple.com/album/1"} {
+		if _, _, err := ParseURL(bad); err == nil {
+			t.Fatal("expected error for", bad)
+		}
 	}
-	if sf, id, err := ParseURL("https://beta.music.apple.com/cn/album/test/123"); err != nil || sf != "cn" || id != "123" {
-		t.Fatal(sf, id, err)
+	for _, tc := range []struct {
+		in, sf, id string
+	}{
+		{" 123456 ", "", "123456"},
+		{"https://beta.music.apple.com/cn/album/test/123", "cn", "123"},
+		{"http://geo.music.apple.com/sg/album/test/456?i=999", "sg", "456"},
+		{"Music.Apple.com/us/album/789/", "us", "789"},
+	} {
+		sf, id, err := ParseURL(tc.in)
+		if err != nil || sf != tc.sf || id != tc.id {
+			t.Fatalf("ParseURL(%q) = (%q, %q, %v), want (%q, %q, nil)", tc.in, sf, id, err, tc.sf, tc.id)
+		}
+	}
+	if _, err := NewClient("").Fetch(t.Context(), Request{URL: "123456"}); !errors.Is(err, ErrLink) {
+		t.Fatalf("expected ErrLink for pure ID without region, got %v", err)
 	}
 }
 
