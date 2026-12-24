@@ -15,11 +15,21 @@ import (
 )
 
 type (
-	Request struct{ URL, Region, Locale, User string }
-	entry   struct {
-		request Request
+	Request struct {
+		URL, Region, Locale, User string
+		Lyrics                    bool
+	}
+	metaKey   struct{ ID, Region, Locale string }
+	metaEntry struct {
+		key     metaKey
 		expires time.Time
 		album   *Album
+	}
+	lyricsKey   struct{ ID, User string }
+	lyricsEntry struct {
+		key     lyricsKey
+		expires time.Time
+		lyrics  map[string]Lyrics
 	}
 )
 
@@ -29,10 +39,10 @@ type Artwork struct {
 }
 
 type Album struct {
-	ID, Name, Artist, Date, UPC, Label, Copyright, Storefront string
-	CreditsUnavailable                                        bool
-	Artwork                                                   Artwork
-	Tracks                                                    []Track
+	ID, Name, Artist, Date, UPC, Label, Copyright string
+	CreditsUnavailable, LyricsUnavailable         bool
+	Artwork                                       Artwork
+	Tracks                                        []Track
 }
 
 type Track struct {
@@ -60,7 +70,7 @@ func ParseURL(link string) (string, string, error) {
 	return m[1], m[2], nil
 }
 
-// Fetch returns an immutable album shared with the single-entry cache.
+// Fetch returns an immutable album using separate metadata and lyrics caches.
 func (c *Client) Fetch(ctx context.Context, r Request) (*Album, error) {
 	sf, id, err := ParseURL(r.URL)
 	if err != nil {
@@ -72,84 +82,149 @@ func (c *Client) Fetch(ctx context.Context, r Request) (*Album, error) {
 	if !region.MatchString(r.Region) {
 		return nil, ErrLink
 	}
+	mk := metaKey{ID: id, Region: r.Region, Locale: r.Locale}
+	lk := lyricsKey{ID: id, User: strings.TrimSpace(r.User)}
+	base, trackLyrics, gen := c.lookupCache(mk, lk, r.Lyrics)
+
+	needMeta := base == nil
+	needLyrics := r.Lyrics && lk.User != "" && trackLyrics == nil
+	if needMeta || needLyrics {
+		fetchedMeta, fetchedLyrics, err := c.fetchMissing(ctx, r, mk, lk, needMeta, needLyrics, gen)
+		if err != nil {
+			return nil, err
+		}
+		if needMeta {
+			base = fetchedMeta
+		}
+		if fetchedLyrics != nil {
+			trackLyrics = fetchedLyrics
+		}
+	}
+
+	if !r.Lyrics {
+		return base, nil
+	}
+	if trackLyrics == nil {
+		out := *base
+		out.LyricsUnavailable = true
+		return &out, nil
+	}
+	return withLyrics(base, trackLyrics), nil
+}
+
+func (c *Client) lookupCache(mk metaKey, lk lyricsKey, wantLyrics bool) (*Album, map[string]Lyrics, uint64) {
+	now := c.now()
+	var base *Album
+	var trackLyrics map[string]Lyrics
+	var cleared bool
+
 	c.mu.Lock()
-	if e := c.last; e != nil && e.request == r && c.now().Before(e.expires) {
-		c.mu.Unlock()
-		return e.album, nil
+	if c.lastMeta != nil && c.lastMeta.key == mk && now.Before(c.lastMeta.expires) {
+		base = c.lastMeta.album
+	} else if c.lastMeta != nil {
+		c.lastMeta = nil
+		cleared = true
 	}
-	c.last = nil
-	c.generation++
-	gen := c.generation
+	if wantLyrics && lk.User != "" {
+		if c.lastLyrics != nil && c.lastLyrics.key == lk && now.Before(c.lastLyrics.expires) {
+			trackLyrics = c.lastLyrics.lyrics
+		} else if c.lastLyrics != nil {
+			c.lastLyrics = nil
+			cleared = true
+		}
+	} else if c.lastLyrics != nil && (lk.User == "" || c.lastLyrics.key.ID != lk.ID) {
+		c.lastLyrics = nil
+		cleared = true
+	}
+	var gen uint64
+	if cleared || base == nil || (wantLyrics && lk.User != "" && trackLyrics == nil) {
+		c.generation++
+		gen = c.generation
+	}
 	c.mu.Unlock()
+	return base, trackLyrics, gen
+}
+
+func (c *Client) fetchMissing(ctx context.Context, r Request, mk metaKey, lk lyricsKey, needMeta, needLyrics bool, gen uint64) (*Album, map[string]Lyrics, error) {
 	if _, err := c.public(ctx); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var home string
 	var local, en, sub resource
-	var reuseLocal, creditsUnavailable, subFailed bool
+	var reuseLocal, creditsUnavailable, subOK bool
 	group, gctx := errgroup.WithContext(ctx)
-	group.Go(func() error {
-		var err error
-		local, err = c.catalog(gctx, "", r.Region, r.Locale, id)
-		return err
-	})
-	group.Go(func() error {
-		loc, err := c.englishLocale(gctx, r.Region)
-		if err != nil {
-			creditsUnavailable = true
-			return nil //nolint:nilerr // degrade by omitting English credits without aborting the main fetch
-		}
-		if strings.EqualFold(r.Locale, loc.tag) || (r.Locale == "" && loc.isDefault) {
-			reuseLocal = true
-			return nil
-		}
-		result, err := c.catalog(gctx, "", r.Region, loc.tag, id)
-		if err != nil {
-			creditsUnavailable = true
-			return nil //nolint:nilerr // degrade by omitting English credits without aborting the main fetch
-		}
-		en = result
-		return nil
-	})
-	if strings.TrimSpace(r.User) != "" {
+	if needMeta {
 		group.Go(func() error {
-			sf := c.storefront(gctx, r.User, false)
+			var err error
+			local, err = c.catalog(gctx, "", r.Region, r.Locale, lk.ID)
+			return err
+		})
+		group.Go(func() error {
+			loc, err := c.englishLocale(gctx, r.Region)
+			if err != nil {
+				creditsUnavailable = true
+				return nil //nolint:nilerr // degrade by omitting English credits without aborting the main fetch
+			}
+			if strings.EqualFold(r.Locale, loc.tag) || (r.Locale == "" && loc.isDefault) {
+				reuseLocal = true
+				return nil
+			}
+			result, err := c.catalog(gctx, "", r.Region, loc.tag, lk.ID)
+			if err != nil {
+				creditsUnavailable = true
+				return nil //nolint:nilerr // degrade by omitting English credits without aborting the main fetch
+			}
+			en = result
+			return nil
+		})
+	}
+	if needLyrics {
+		group.Go(func() error {
+			sf := c.storefront(gctx, lk.User, false)
 			if sf == "" {
 				return nil
 			}
-			result, err := c.catalog(gctx, r.User, sf, "", id)
+			result, err := c.catalog(gctx, lk.User, sf, "", lk.ID)
 			if err == nil {
-				home = sf
 				sub = result
-			} else {
-				if errors.Is(err, statusError(http.StatusUnauthorized)) || errors.Is(err, statusError(http.StatusForbidden)) {
-					c.clearStorefront(r.User)
-				}
-				subFailed = true
+				subOK = true
+			} else if errors.Is(err, statusError(http.StatusUnauthorized)) || errors.Is(err, statusError(http.StatusForbidden)) {
+				c.clearStorefront(lk.User)
 			}
 			return nil
 		})
 	}
-	if err = group.Wait(); err != nil {
-		return nil, err
+	if err := group.Wait(); err != nil {
+		return nil, nil, err
 	}
 	if ctx.Err() != nil {
-		return nil, ctx.Err()
+		return nil, nil, ctx.Err()
 	}
-	if reuseLocal {
-		en = local
+
+	var base *Album
+	if needMeta {
+		if reuseLocal {
+			en = local
+		}
+		base = mergeAlbum(local, en)
+		base.CreditsUnavailable = creditsUnavailable
+		if !creditsUnavailable {
+			c.mu.Lock()
+			if gen == c.generation {
+				c.lastMeta = &metaEntry{mk, c.now().Add(10 * time.Minute), base}
+			}
+			c.mu.Unlock()
+		}
 	}
-	album := merge(local, en, sub)
-	album.Storefront = home
-	album.CreditsUnavailable = creditsUnavailable
-	if !creditsUnavailable && !subFailed {
+	var trackLyrics map[string]Lyrics
+	if needLyrics && subOK {
+		trackLyrics = parseAlbumLyrics(sub)
 		c.mu.Lock()
 		if gen == c.generation {
-			c.last = &entry{r, c.now().Add(10 * time.Minute), album}
+			c.lastLyrics = &lyricsEntry{lk, c.now().Add(10 * time.Minute), trackLyrics}
 		}
 		c.mu.Unlock()
 	}
-	return album, nil
+	return base, trackLyrics, nil
 }
 
 type collection struct {
@@ -170,7 +245,8 @@ type resource struct {
 
 func (c *Client) ClearCache() {
 	c.mu.Lock()
-	c.last = nil
+	c.lastMeta = nil
+	c.lastLyrics = nil
 	c.generation++
 	c.mu.Unlock()
 }
@@ -287,7 +363,7 @@ func artists(song resource) []resource {
 	return all
 }
 
-func merge(local, en, sub resource) *Album {
+func mergeAlbum(local, en resource) *Album {
 	a := local.Attributes
 	out := &Album{
 		ID:        local.ID,
@@ -302,14 +378,6 @@ func merge(local, en, sub resource) *Album {
 	english := map[string]resource{}
 	for _, s := range en.Relationships["tracks"].Data {
 		english[s.ID] = s
-	}
-	lyrics := map[string]Lyrics{}
-	for _, s := range sub.Relationships["tracks"].Data {
-		for _, v := range s.Relationships["lyrics"].Data {
-			if l, err := ParseLyrics(v.Attributes.TTML); err == nil {
-				lyrics[s.ID] = l
-			}
-		}
 	}
 	totals := map[int]int{}
 	discs := 1
@@ -326,7 +394,6 @@ func merge(local, en, sub resource) *Album {
 			ISRC:     b.ISRC,
 			Disc:     max(1, b.DiscNumber),
 			Number:   b.TrackNumber,
-			Lyrics:   lyrics[s.ID],
 			Credits:  map[string][]string{},
 		}
 		if !t.Video {
@@ -359,4 +426,25 @@ func merge(local, en, sub resource) *Album {
 		t.Discs = discs
 	}
 	return out
+}
+
+func parseAlbumLyrics(sub resource) map[string]Lyrics {
+	lyrics := map[string]Lyrics{}
+	for _, s := range sub.Relationships["tracks"].Data {
+		for _, v := range s.Relationships["lyrics"].Data {
+			if l, err := ParseLyrics(v.Attributes.TTML); err == nil {
+				lyrics[s.ID] = l
+			}
+		}
+	}
+	return lyrics
+}
+
+func withLyrics(base *Album, lyrics map[string]Lyrics) *Album {
+	out := *base
+	out.Tracks = slices.Clone(base.Tracks)
+	for i := range out.Tracks {
+		out.Tracks[i].Lyrics = lyrics[out.Tracks[i].ID]
+	}
+	return &out
 }

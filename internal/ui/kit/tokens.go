@@ -119,7 +119,7 @@ func SectionTitle[T ui.StringValue](icon *ui.SVG, label T) {
 
 // Separator renders a subtle vertical divider for toolbar rows.
 func Separator() {
-	ui.Box().Style(s.Width(1), s.Height(20), s.Background(BorderSubtle), s.MarginX(9))
+	ui.Box().Style(s.Width(1), s.Height(20), s.Background(BorderSubtle))
 }
 
 // WithMonospace scopes the theme font to MonospaceFont for descendants (including popups).

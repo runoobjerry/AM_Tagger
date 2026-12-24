@@ -118,19 +118,28 @@ func (m *Model) workspace() {
 				kit.GroupIcon(m.tr("editFields"), lucide.Tags(), func() { m.Dialog.Set("fields") }),
 			)
 		})
-		ui.Row().Style(kit.Row, s.Width(s.Fill)).Children(func() {
-			ui.Text(m.tr("region")).Style(kit.TextCaption, kit.ToneSecondary)
-			kit.Select(m.Region, []string{"sg", "us", "cn", "hk", "tw", "jp", "kr", "gb", "ca", "au", "de", "fr", "it", "es", "in", "br", "mx", "nz", "my", "th", "id", "ph", "vn"}, strings.ToUpper).Style(s.MinWidth(74)).Disabled(m.Fetching).OnChange(m.regionChanged)
-			ui.Text(m.tr("locale")).Style(kit.TextCaption, kit.ToneSecondary)
-			kit.Select(m.Locale, []string{"zh-Hans-CN", "zh-Hant-TW", "en-US", "ja-JP", "ko-KR", "fr-FR", "de-DE", "es-ES", "it-IT", "pt-BR"}, nil).Style(s.MinWidth(124)).Disabled(m.Fetching).OnChange(m.regionChanged)
+		ui.Row().Style(kit.Row, s.Gap(12), s.Width(s.Fill)).Children(func() {
+			ui.Row().Style(kit.Row, s.Gap(6)).Children(func() {
+				ui.Text(m.tr("region")).Style(kit.TextCaption, kit.ToneSecondary)
+				kit.Select(m.Region, []string{"sg", "us", "cn", "hk", "tw", "jp", "kr", "gb", "ca", "au", "de", "fr", "it", "es", "in", "br", "mx", "nz", "my", "th", "id", "ph", "vn"}, strings.ToUpper).Style(s.MinWidth(74)).Disabled(m.Fetching).OnChange(m.regionChanged)
+			})
+			ui.Row().Style(kit.Row, s.Gap(6)).Children(func() {
+				ui.Text(m.tr("locale")).Style(kit.TextCaption, kit.ToneSecondary)
+				kit.Select(m.Locale, []string{"zh-Hans-CN", "zh-Hant-TW", "en-US", "ja-JP", "ko-KR", "fr-FR", "de-DE", "es-ES", "it-IT", "pt-BR"}, nil).Style(s.MinWidth(124)).Disabled(m.Fetching).OnChange(m.regionChanged)
+			})
 			kit.Separator()
 			ui.Row().Style(kit.Row, s.Gap(2)).Children(func() {
 				kit.Checkbox(m.Rename, m.tr("rename")).OnChange(m.save)
 				kit.IconButton(m.tr("template"), lucide.Settings2(), func() { m.Dialog.Set("template") })
 			})
 			kit.Separator()
-			kit.Checkbox(m.Download, m.tr("download")).OnChange(m.save)
-			kit.Select(m.Format, []string{"lrc", "ttml", "txt"}, m.tr).Style(s.MinWidth(140)).OnChange(m.save)
+			ui.Row().Style(kit.Row, s.Gap(2)).Children(func() {
+				ui.Row().Style(kit.Row, s.Gap(6)).Children(func() {
+					kit.Checkbox(m.Download, m.tr("download")).OnChange(m.save)
+					ui.Icon(lucide.Info()).Style(s.Size(15), kit.ToneTertiary, s.NoShrink(true)).Tooltip(m.tr("downloadTokenHint"))
+				})
+				kit.IconButton(m.tr("lyricsSettings"), lucide.Settings2(), func() { m.Dialog.Set("lyrics") })
+			})
 			ui.Box().Style(kit.Grow)
 			kit.IconButton(m.tr("settings"), lucide.Settings(), func() { m.Dialog.Set("settings") })
 		})

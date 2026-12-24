@@ -28,14 +28,8 @@ func TestSettings(t *testing.T) {
 	if _, ok := tt.Find("Appearance"); !ok {
 		t.Fatal("language did not change")
 	}
-	click("00:00.00")
-	click("00:00.000")
 	if m.Notice.Peek() != nil {
 		t.Fatalf("unexpected toast on general settings change: %+v", m.Notice.Peek())
-	}
-	got, err := config.Load(m.path)
-	if err != nil || got.Theme != "dark" || got.Language != "en-US" || got.Precision != 3 || m.Precision.Peek() != 3 {
-		t.Fatal("settings mismatch", err)
 	}
 	m.validate = func(_ context.Context, token string) (string, error) {
 		switch token {
@@ -70,6 +64,22 @@ func TestSettings(t *testing.T) {
 	if m.Dialog.Peek() != "" || m.Storefront.Peek() != "-" {
 		t.Fatal("settings dialog did not close or reset token hint")
 	}
+	click(m.tr("lyricsSettings"))
+	if m.Dialog.Peek() != "lyrics" {
+		t.Fatal("lyrics settings dialog did not open")
+	}
+	click("LRC (.lrc)")
+	click("TTML (.ttml)")
+	click("00:00.00")
+	click("00:00.000")
+	if m.Notice.Peek() != nil {
+		t.Fatalf("unexpected toast on lyrics settings change: %+v", m.Notice.Peek())
+	}
+	got, err := config.Load(m.path)
+	if err != nil || got.Theme != "dark" || got.Language != "en-US" || got.Format != "ttml" || m.Format.Peek() != "ttml" || got.Precision != 3 || m.Precision.Peek() != 3 {
+		t.Fatal("settings mismatch", err)
+	}
+	click(m.tr("close"))
 	click(m.tr("settings"))
 	if _, ok := tt.Find(m.tr("tokenHint")); !ok {
 		t.Fatal("default token hint not restored after reopening")

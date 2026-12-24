@@ -54,14 +54,6 @@ func (m *Model) settings(closeDialog func()) {
 					return "English"
 				}).Style(s.Width(160)).OnChange(m.save)
 			})
-			kit.FormRow(m.tr("precision"), m.tr("precisionDesc"), func() {
-				kit.Select(m.Precision, []int{2, 3}, func(v int) string {
-					if v == 3 {
-						return "00:00.000"
-					}
-					return "00:00.00"
-				}).Style(s.Width(160)).OnChange(m.save)
-			})
 		})
 		kit.FormSection(lucide.KeyRound(), m.tr("token"), func() {
 			token := ui.NewSignal(m.User.Peek())

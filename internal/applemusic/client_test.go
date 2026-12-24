@@ -175,7 +175,7 @@ func TestFetch(t *testing.T) {
 	c.now = func() time.Time { return now }
 	c.token = tokenCache{"fake", now.Add(time.Hour)}
 	fetch := func(id string, want int32) {
-		a, err := c.Fetch(t.Context(), Request{website + "/sg/album/" + id, "sg", "zh-Hans-CN", "fiction"})
+		a, err := c.Fetch(t.Context(), Request{URL: website + "/sg/album/" + id, Region: "sg", Locale: "zh-Hans-CN", User: "fiction", Lyrics: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -233,7 +233,7 @@ func TestFetchCreditsFallback(t *testing.T) {
 	c.web = server.URL
 	c.now = func() time.Time { return now }
 	c.token = tokenCache{"fake", now.Add(time.Hour)}
-	req := Request{website + "/cn/album/1", "cn", "zh-Hans-CN", ""}
+	req := Request{URL: website + "/cn/album/1", Region: "cn", Locale: "zh-Hans-CN"}
 	a, err := c.Fetch(t.Context(), req)
 	if err != nil {
 		t.Fatal(err)
@@ -248,5 +248,80 @@ func TestFetchCreditsFallback(t *testing.T) {
 	}
 	if a.CreditsUnavailable || len(a.Tracks[0].Credits["Vocals"]) != 1 || a.Tracks[0].Credits["Vocals"][0] != "歌手" {
 		t.Fatalf("expected recovered credits on retry: %+v", a)
+	}
+}
+
+func TestFetchDecoupledLyrics(t *testing.T) {
+	var metaCalls, meCalls, subCalls atomic.Int32
+	var failLyrics atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/storefronts/sg":
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"sg","attributes":{"defaultLanguageTag":"en-GB","supportedLanguageTags":["en-GB","zh-Hans-CN"]}}]}`)
+		case "/v1/me/storefront":
+			meCalls.Add(1)
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"jp"}]}`)
+		case "/v1/catalog/sg/albums/1":
+			metaCalls.Add(1)
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"1","attributes":{"name":"专辑"},"relationships":{"tracks":{"data":[{"id":"42","attributes":{"name":"歌"}}]}}}]}`)
+		case "/v1/catalog/jp/albums/1":
+			subCalls.Add(1)
+			if failLyrics.Load() {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			_, _ = fmt.Fprint(w, `{"data":[{"relationships":{"tracks":{"data":[{"id":"42","relationships":{"lyrics":{"data":[{"attributes":{"ttml":"<tt><p>词</p></tt>"}}]}}}]}}}]}`)
+		default:
+			t.Error("unexpected path", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	now := time.Now()
+	c := NewClient("")
+	c.api = server.URL
+	c.web = server.URL
+	c.now = func() time.Time { return now }
+	c.token = tokenCache{"fake", now.Add(time.Hour)}
+
+	// Lyrics disabled: never call storefront or subscription catalog even with a token.
+	base, err := c.Fetch(t.Context(), Request{URL: website + "/sg/album/1", Region: "sg", Locale: "zh-Hans-CN", User: "fiction", Lyrics: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if base.LyricsUnavailable || base.Tracks[0].Lyrics.Text != "" || meCalls.Load() != 0 || subCalls.Load() != 0 || metaCalls.Load() != 2 {
+		t.Fatalf("unexpected base fetch: %+v calls(meta=%d,me=%d,sub=%d)", base, metaCalls.Load(), meCalls.Load(), subCalls.Load())
+	}
+
+	// Enable lyrics when subscription fails: reuse metadata cache and mark LyricsUnavailable.
+	failLyrics.Store(true)
+	degraded, err := c.Fetch(t.Context(), Request{URL: website + "/sg/album/1", Region: "sg", Locale: "zh-Hans-CN", User: "fiction", Lyrics: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !degraded.LyricsUnavailable || degraded.Tracks[0].Lyrics.Text != "" || metaCalls.Load() != 2 || subCalls.Load() != 1 {
+		t.Fatalf("expected lyrics failure with cached metadata: %+v calls(meta=%d,sub=%d)", degraded, metaCalls.Load(), subCalls.Load())
+	}
+
+	// Retry after lyrics recover: still reuse metadata cache and keep earlier base album immutable.
+	failLyrics.Store(false)
+	full, err := c.Fetch(t.Context(), Request{URL: website + "/sg/album/1", Region: "sg", Locale: "zh-Hans-CN", User: "fiction", Lyrics: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if full.LyricsUnavailable || full.Tracks[0].Lyrics.Text != "词" || base.Tracks[0].Lyrics.Text != "" || metaCalls.Load() != 2 || subCalls.Load() != 2 {
+		t.Fatalf("unexpected full fetch: %+v base=%+v calls(meta=%d,sub=%d)", full, base, metaCalls.Load(), subCalls.Load())
+	}
+
+	// Subsequent cache hit reuses both caches without extra requests.
+	again, err := c.Fetch(t.Context(), Request{URL: website + "/sg/album/1", Region: "sg", Locale: "zh-Hans-CN", User: "fiction", Lyrics: true})
+	if err != nil || again.Tracks[0].Lyrics.Text != "词" || metaCalls.Load() != 2 || subCalls.Load() != 2 || meCalls.Load() != 1 {
+		t.Fatalf("expected dual cache hit: %+v err=%v calls(meta=%d,me=%d,sub=%d)", again, err, metaCalls.Load(), meCalls.Load(), subCalls.Load())
+	}
+
+	// No token with Lyrics enabled returns base metadata flagged as LyricsUnavailable.
+	noTok, err := c.Fetch(t.Context(), Request{URL: website + "/sg/album/1", Region: "sg", Locale: "zh-Hans-CN", Lyrics: true})
+	if err != nil || !noTok.LyricsUnavailable || noTok.Tracks[0].Lyrics.Text != "" || metaCalls.Load() != 2 {
+		t.Fatalf("expected LyricsUnavailable without token: %+v err=%v meta=%d", noTok, err, metaCalls.Load())
 	}
 }

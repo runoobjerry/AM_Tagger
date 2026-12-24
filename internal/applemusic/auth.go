@@ -49,7 +49,8 @@ type Client struct {
 	userToken           string
 	userRegion          string
 	locales             map[string]storefrontLocale
-	last                *entry
+	lastMeta            *metaEntry
+	lastLyrics          *lyricsEntry
 	generation          uint64
 }
 

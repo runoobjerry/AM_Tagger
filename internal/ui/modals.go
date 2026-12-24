@@ -33,6 +33,12 @@ func (m *Model) modals() {
 			Body: m.templateModal,
 		},
 		kit.ModalSpec{
+			Kind:    "lyrics",
+			Padding: 20,
+			Gap:     16,
+			Body:    m.lyricsModal,
+		},
+		kit.ModalSpec{
 			Kind: "confirm",
 			Body: m.confirmModal,
 		},
@@ -108,6 +114,21 @@ func (m *Model) templateModal(closeDialog func()) {
 	ui.Row().Style(kit.Row, s.Width(s.Fill), s.Padding(12), s.Radius(10), s.Background(kit.Tint)).Children(func() {
 		ui.Icon(lucide.FileMusic()).Style(s.Size(17), kit.ToneAccent)
 		ui.Text(name).Style(kit.Grow, kit.TextEllipsis).Tooltip(name)
+	})
+}
+
+func (m *Model) lyricsModal(closeDialog func()) {
+	kit.ModalHeader(lucide.ListMusic(), m.tr("lyricsSettings"), m.tr("close"), closeDialog, nil)
+	kit.FormRow(m.tr("lyricsFormat"), m.tr("lyricsFormatDesc"), func() {
+		kit.Select(m.Format, []string{"lrc", "ttml", "txt"}, m.tr).Style(s.Width(160)).OnChange(m.save)
+	})
+	kit.FormRow(m.tr("precision"), m.tr("precisionDesc"), func() {
+		kit.Select(m.Precision, []int{2, 3}, func(v int) string {
+			if v == 3 {
+				return "00:00.000"
+			}
+			return "00:00.00"
+		}).Style(s.Width(160)).OnChange(m.save)
 	})
 }
 

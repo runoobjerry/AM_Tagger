@@ -277,13 +277,21 @@ func (m *Model) Fetch() {
 	if m.Checking.Peek() || m.Fetching.Peek() || m.Writing.Peek() {
 		return
 	}
-	r := applemusic.Request{URL: m.URL.Peek(), Region: m.Region.Peek(), Locale: m.Locale.Peek(), User: m.User.Peek()}
+	r := applemusic.Request{
+		URL:    m.URL.Peek(),
+		Region: m.Region.Peek(),
+		Locale: m.Locale.Peek(),
+		User:   m.User.Peek(),
+		Lyrics: m.Download.Peek(),
+	}
 	m.Fetching.Set(true)
-	var previous *applemusic.Album
+	var prevID, prevArt string
 	var thumbnail *ui.Bitmap
-	if _, id, err := applemusic.ParseURL(r.URL); err == nil && m.Album.Peek() != nil && m.Album.Peek().ID == id {
-		previous = m.Album.Peek()
-		thumbnail = m.Cover.Peek()
+	if _, id, err := applemusic.ParseURL(r.URL); err == nil {
+		if prev, thumb := m.Album.Peek(), m.Cover.Peek(); prev != nil && thumb != nil && prev.ID == id {
+			prevID, prevArt = prev.ID, prev.Artwork.URL
+			thumbnail = thumb
+		}
 	}
 	m.release()
 	go func() {
@@ -292,7 +300,7 @@ func (m *Model) Fetch() {
 		a, err := m.fetch(ctx, r)
 		var img *ui.Bitmap
 		var coverErr error
-		reused := err == nil && a == previous && thumbnail != nil
+		reused := err == nil && thumbnail != nil && a.ID == prevID && a.Artwork.URL == prevArt
 		if reused {
 			img = thumbnail
 		} else if err == nil {
@@ -321,8 +329,12 @@ func (m *Model) Fetch() {
 			m.Album.Set(a)
 			m.Cover.Set(img)
 			key := "fetched"
-			if a.Storefront == "" {
-				key = "basic"
+			if r.Lyrics {
+				if a.LyricsUnavailable {
+					key = "lyricsError"
+				} else {
+					key = "fetchedWithLyrics"
+				}
 			}
 			if a.CreditsUnavailable {
 				key = "creditsError"

@@ -84,7 +84,7 @@ func TestWorkspace(t *testing.T) {
 		t.Fatal("no preview control")
 	}
 	m.Preview.Set(true)
-	for _, key := range []string{"fields", "template", "confirm"} {
+	for _, key := range []string{"fields", "template", "lyrics", "confirm"} {
 		m.Dialog.Set(key)
 		tt.Frame()
 		m.Dialog.Set("")
@@ -108,18 +108,31 @@ func TestEditLinkDropsAlbum(t *testing.T) {
 
 func TestFetch(t *testing.T) {
 	m, tt, step := mounted(t)
-	for _, key := range []string{"fetched", "basic", "creditsError", "linkError"} {
+	for _, tc := range []struct {
+		key      string
+		download bool
+	}{
+		{"fetched", false},
+		{"fetchedWithLyrics", true},
+		{"lyricsError", true},
+		{"creditsError", false},
+		{"linkError", false},
+	} {
 		calls := 0
-		m.fetch = func(context.Context, applemusic.Request) (*applemusic.Album, error) {
+		m.Download.Set(tc.download)
+		m.fetch = func(_ context.Context, r applemusic.Request) (*applemusic.Album, error) {
 			calls++
-			if key == "linkError" {
+			if r.Lyrics != tc.download {
+				t.Errorf("%s: got Lyrics=%v, want %v", tc.key, r.Lyrics, tc.download)
+			}
+			if tc.key == "linkError" {
 				return nil, applemusic.ErrLink
 			}
 			a := &applemusic.Album{ID: "123", Name: "Test", Artist: "Singer"}
-			if key == "fetched" || key == "creditsError" {
-				a.Storefront = "jp"
+			if tc.key == "lyricsError" {
+				a.LyricsUnavailable = true
 			}
-			if key == "creditsError" {
+			if tc.key == "creditsError" {
 				a.CreditsUnavailable = true
 			}
 			return a, nil
@@ -132,7 +145,7 @@ func TestFetch(t *testing.T) {
 		}
 		step()
 		n := m.Notice.Peek()
-		if n.Key != key || calls != 1 || m.Fetching.Peek() || key != "linkError" && n.Detail != "123 · Test · Singer" {
+		if n.Key != tc.key || calls != 1 || m.Fetching.Peek() || tc.key != "linkError" && n.Detail != "123 · Test · Singer" {
 			t.Fatal(n)
 		}
 		if _, ok := tt.Find(m.tr("fetching")); ok {
