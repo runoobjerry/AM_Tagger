@@ -25,9 +25,11 @@
     <rect width="1024" height="430" fill="url(#top-sheen)"/>
     <path d="M 657.49 0.00 C 746.83 0.00, 849.93 0.00, 898.93 24.97 A 229.07 229.07 0 0 1 999.03 125.07 C 1024.00 174.07, 1024.00 277.17, 1024.00 366.51 L 1024.00 657.49 C 1024.00 746.83, 1024.00 849.93, 999.03 898.93 A 229.07 229.07 0 0 1 898.93 999.03 C 849.93 1024.00, 746.83 1024.00, 657.49 1024.00 L 366.51 1024.00 C 277.17 1024.00, 174.07 1024.00, 125.07 999.03 A 229.07 229.07 0 0 1 24.97 898.93 C 0.00 849.93, 0.00 746.83, 0.00 657.49 L 0.00 366.51 C 0.00 277.17, 0.00 174.07, 24.97 125.07 A 229.07 229.07 0 0 1 125.07 24.97 C 174.07 0.00, 277.17 0.00, 366.51 0.00 Z" stroke="url(#rim-grad)" stroke-width="12"/>
   </g>
-  <g transform="translate(209.92 211.97) scale(24.7467)" filter="url(#note-shadow)" fill="none" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M21 16V3a1 1 0 0 0-1.28-.96l-10 2.917a1 1 0 0 0-.72.96V19"/>
-    <circle cx="18" cy="16" r="3"/>
-    <circle cx="6" cy="19" r="3"/>
+  <g filter="url(#note-shadow)">
+    <g transform="translate(186 200) scale(24.7467)" fill="none" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 16V3a1 1 0 0 0-1.28-.96l-10 2.917a1 1 0 0 0-.72.96V19"/>
+      <circle cx="18" cy="16" r="3"/>
+      <circle cx="6" cy="19" r="3"/>
+    </g>
   </g>
 </svg>
