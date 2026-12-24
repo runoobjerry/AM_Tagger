@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -18,36 +19,33 @@ type LyricsRenderOptions struct {
 	TargetLang string
 }
 
+type stamp struct {
+	ms   int64
+	prec int
+	ok   bool
+}
+
 type lyricSpan struct {
-	begin     int64
-	beginPrec int
-	end       int64
-	endPrec   int
-	hasEnd    bool
-	text      string
+	begin, end stamp
+	text       string
 }
 
 type lyricLine struct {
-	key     string
-	ms      int64
-	msPrec  int
-	endMs   int64
-	endPrec int
-	hasEnd  bool
-	timed   bool
-	text    string
-	spans   []lyricSpan
+	key        string
+	begin, end stamp
+	text       string
+	spans      []lyricSpan
 }
 
 type localizedLine struct {
-	text  string
-	spans []lyricSpan
+	text   string
+	spans  []lyricSpan
+	rawXML string
 }
 
 type localizedTrack struct {
 	lang    string
-	primary string
-	script  string
+	ordinal int
 	lines   map[string]localizedLine
 }
 
@@ -64,14 +62,14 @@ func (l Lyrics) ValidTTML() bool {
 	return l.validTTML
 }
 
-func timestamp(s string) (int64, int, bool) {
+func parseStamp(s string) stamp {
 	trimmed := strings.TrimSuffix(strings.TrimSpace(s), "s")
 	parts := strings.Split(trimmed, ":")
 	var seconds float64
 	for _, v := range parts {
 		n, err := strconv.ParseFloat(v, 64)
 		if err != nil || n < 0 || math.IsNaN(n) || math.IsInf(n, 0) {
-			return 0, 0, false
+			return stamp{}
 		}
 		seconds = seconds*60 + n
 	}
@@ -79,7 +77,7 @@ func timestamp(s string) (int64, int, bool) {
 	if _, frac, ok := strings.Cut(parts[len(parts)-1], "."); ok && len(frac) >= 3 {
 		prec = 3
 	}
-	return int64(math.Round(seconds * 1000)), prec, true
+	return stamp{ms: int64(math.Round(seconds * 1000)), prec: prec, ok: true}
 }
 
 func attrValue(attrs []xml.Attr, local string) string {
@@ -91,20 +89,20 @@ func attrValue(attrs []xml.Attr, local string) string {
 	return ""
 }
 
-func parseInline(d *xml.Decoder) (string, []lyricSpan, int64, int, bool, error) {
+func parseInline(d *xml.Decoder, raw string, openEnd int) (string, []lyricSpan, stamp, string, error) {
 	var plain strings.Builder
 	var spans []lyricSpan
-	var firstBegin int64
-	var firstBeginPrec int
-	var hasFirstBegin bool
+	var firstBegin stamp
 	var active *lyricSpan
+	var rawInner string
 	activeDepth := 0
 	depth := 1
 
 	for depth > 0 {
+		prevOff := int(d.InputOffset())
 		tok, err := d.Token()
 		if err != nil {
-			return "", nil, 0, 0, false, err
+			return "", nil, stamp{}, "", err
 		}
 		switch x := tok.(type) {
 		case xml.StartElement:
@@ -117,14 +115,11 @@ func parseInline(d *xml.Decoder) (string, []lyricSpan, int64, int, bool, error) 
 				}
 			case "span":
 				if active == nil {
-					if b, bp, ok := timestamp(attrValue(x.Attr, "begin")); ok {
-						e, ep, hasE := timestamp(attrValue(x.Attr, "end"))
-						active = &lyricSpan{begin: b, beginPrec: bp, end: e, endPrec: ep, hasEnd: hasE}
+					if b := parseStamp(attrValue(x.Attr, "begin")); b.ok {
+						active = &lyricSpan{begin: b, end: parseStamp(attrValue(x.Attr, "end"))}
 						activeDepth = depth
-						if !hasFirstBegin {
+						if !firstBegin.ok {
 							firstBegin = b
-							firstBeginPrec = bp
-							hasFirstBegin = true
 						}
 					}
 				}
@@ -148,6 +143,13 @@ func parseInline(d *xml.Decoder) (string, []lyricSpan, int64, int, bool, error) 
 				active = nil
 			}
 			depth--
+			if depth == 0 {
+				if endOff := int(d.InputOffset()); endOff > prevOff {
+					if idx := strings.LastIndexByte(raw[prevOff:endOff], '<'); idx >= 0 && prevOff+idx >= openEnd {
+						rawInner = raw[openEnd : prevOff+idx]
+					}
+				}
+			}
 		}
 	}
 
@@ -156,16 +158,13 @@ func parseInline(d *xml.Decoder) (string, []lyricSpan, int64, int, bool, error) 
 		spans[0].text = strings.TrimLeft(spans[0].text, " \t")
 		spans[len(spans)-1].text = strings.TrimRight(spans[len(spans)-1].text, " \t")
 	}
-	return text, spans, firstBegin, firstBeginPrec, hasFirstBegin, nil
+	return text, spans, firstBegin, rawInner, nil
 }
 
-func parseLocalizedTrack(d *xml.Decoder, lang string) (localizedTrack, error) {
-	norm := normalizeLangTag(lang)
-	primary, script := splitLangTag(norm)
+func parseLocalizedTrack(d *xml.Decoder, raw, lang string, ordinal int) (localizedTrack, error) {
 	track := localizedTrack{
-		lang:    norm,
-		primary: primary,
-		script:  script,
+		lang:    strings.TrimSpace(lang),
+		ordinal: ordinal,
 		lines:   map[string]localizedLine{},
 	}
 	depth := 1
@@ -178,12 +177,12 @@ func parseLocalizedTrack(d *xml.Decoder, lang string) (localizedTrack, error) {
 		case xml.StartElement:
 			if x.Name.Local == "text" {
 				key := attrValue(x.Attr, "for")
-				text, spans, _, _, _, err := parseInline(d)
+				text, spans, _, rawXML, err := parseInline(d, raw, int(d.InputOffset()))
 				if err != nil {
 					return localizedTrack{}, err
 				}
 				if key != "" && text != "" {
-					track.lines[key] = localizedLine{text: text, spans: spans}
+					track.lines[key] = localizedLine{text: text, spans: spans, rawXML: rawXML}
 				}
 				continue
 			}
@@ -195,50 +194,40 @@ func parseLocalizedTrack(d *xml.Decoder, lang string) (localizedTrack, error) {
 	return track, nil
 }
 
-func parseParagraph(d *xml.Decoder, attrs []xml.Attr) (lyricLine, bool, error) {
-	ms, msPrec, timed := timestamp(attrValue(attrs, "begin"))
-	endMs, endPrec, hasEnd := timestamp(attrValue(attrs, "end"))
-	text, spans, firstSpanBegin, firstSpanPrec, hasSpanBegin, err := parseInline(d)
+func parseParagraph(d *xml.Decoder, raw string, attrs []xml.Attr, openEnd int) (lyricLine, bool, error) {
+	begin := parseStamp(attrValue(attrs, "begin"))
+	end := parseStamp(attrValue(attrs, "end"))
+	text, spans, firstSpanBegin, _, err := parseInline(d, raw, openEnd)
 	if err != nil {
 		return lyricLine{}, false, err
 	}
-	if !timed && hasSpanBegin {
-		ms, msPrec, timed = firstSpanBegin, firstSpanPrec, true
+	if !begin.ok && firstSpanBegin.ok {
+		begin = firstSpanBegin
 	}
 	if text == "" {
 		return lyricLine{}, false, nil
 	}
 	return lyricLine{
-		key:     attrValue(attrs, "key"),
-		ms:      ms,
-		msPrec:  msPrec,
-		endMs:   endMs,
-		endPrec: endPrec,
-		hasEnd:  hasEnd,
-		timed:   timed,
-		text:    text,
-		spans:   spans,
+		key:   attrValue(attrs, "key"),
+		begin: begin,
+		end:   end,
+		text:  text,
+		spans: spans,
 	}, true, nil
 }
 
-func (l *Lyrics) parseMetadataTag(d *xml.Decoder, x xml.StartElement) error {
-	switch x.Name.Local {
-	case "translation":
-		track, err := parseLocalizedTrack(d, attrValue(x.Attr, "lang"))
-		if err != nil || len(track.lines) == 0 {
-			return err
-		}
-		if strings.EqualFold(attrValue(x.Attr, "type"), "replacement") {
-			l.replacements = append(l.replacements, track)
-		} else {
-			l.subtitles = append(l.subtitles, track)
-		}
-	case "transliteration":
-		track, err := parseLocalizedTrack(d, attrValue(x.Attr, "lang"))
-		if err != nil || len(track.lines) == 0 {
-			return err
-		}
+func (l *Lyrics) parseMetaTrack(d *xml.Decoder, raw string, x xml.StartElement, ord int) error {
+	track, err := parseLocalizedTrack(d, raw, attrValue(x.Attr, "lang"), ord)
+	if err != nil || len(track.lines) == 0 {
+		return err
+	}
+	switch {
+	case x.Name.Local == "transliteration":
 		l.transliterations = append(l.transliterations, track)
+	case strings.EqualFold(attrValue(x.Attr, "type"), "replacement"):
+		l.replacements = append(l.replacements, track)
+	default:
+		l.subtitles = append(l.subtitles, track)
 	}
 	return nil
 }
@@ -257,7 +246,7 @@ func ParseLyrics(raw string) (Lyrics, error) {
 	var plainLines []string
 	var rootName string
 	var timingNone, hasTimedLine bool
-	inMetadata := 0
+	inMetadata, transOrd, translitOrd := 0, 0, 0
 
 	for {
 		tok, err := d.Token()
@@ -276,18 +265,24 @@ func ParseLyrics(raw string) (Lyrics, error) {
 			switch {
 			case x.Name.Local == "iTunesMetadata":
 				inMetadata++
-			case inMetadata > 0:
-				if err := l.parseMetadataTag(d, x); err != nil {
+			case inMetadata > 0 && x.Name.Local == "translation":
+				if err := l.parseMetaTrack(d, raw, x, transOrd); err != nil {
 					return Lyrics{}, err
 				}
+				transOrd++
+			case inMetadata > 0 && x.Name.Local == "transliteration":
+				if err := l.parseMetaTrack(d, raw, x, translitOrd); err != nil {
+					return Lyrics{}, err
+				}
+				translitOrd++
 			case x.Name.Local == "p":
-				ln, ok, err := parseParagraph(d, x.Attr)
+				ln, ok, err := parseParagraph(d, raw, x.Attr, int(d.InputOffset()))
 				if err != nil {
 					return Lyrics{}, err
 				}
 				if ok {
 					plainLines = append(plainLines, ln.text)
-					hasTimedLine = hasTimedLine || ln.timed
+					hasTimedLine = hasTimedLine || ln.begin.ok
 					l.lines = append(l.lines, ln)
 				}
 			}
@@ -328,19 +323,20 @@ func matchTrack(tracks []localizedTrack, targetLang string) *localizedTrack {
 		return &tracks[0]
 	}
 	wantPrimary, wantScript := splitLangTag(target)
-	bestIdx := 0
-	bestRank := 0
+	bestIdx, bestRank := 0, 0
 	for i := range tracks {
-		tr := &tracks[i]
+		norm := normalizeLangTag(tracks[i].lang)
+		if norm == target {
+			return &tracks[i]
+		}
+		primary, script := splitLangTag(norm)
 		rank := 0
 		switch {
-		case tr.lang == target:
-			return tr
-		case wantScript != "" && tr.primary == wantPrimary && tr.script == wantScript:
+		case wantScript != "" && primary == wantPrimary && script == wantScript:
 			rank = 3
-		case tr.primary == wantPrimary && (wantScript == "" || tr.script == ""):
+		case primary == wantPrimary && (wantScript == "" || script == ""):
 			rank = 2
-		case tr.primary == wantPrimary:
+		case primary == wantPrimary:
 			rank = 1
 		}
 		if rank > bestRank {
@@ -349,6 +345,19 @@ func matchTrack(tracks []localizedTrack, targetLang string) *localizedTrack {
 		}
 	}
 	return &tracks[bestIdx]
+}
+
+func (l Lyrics) selectTracks(opts LyricsRenderOptions) (rep, sub, translit *localizedTrack) {
+	if opts.Replace {
+		rep = matchTrack(l.replacements, opts.TargetLang)
+	}
+	if opts.Extra == "translation" || opts.Extra == "both" {
+		sub = matchTrack(l.subtitles, opts.TargetLang)
+	}
+	if (opts.Extra == "transliteration" || opts.Extra == "both") && len(l.transliterations) > 0 {
+		translit = &l.transliterations[0]
+	}
+	return rep, sub, translit
 }
 
 func (l Lyrics) EmbeddedText(replace bool, targetLang string) string {
@@ -369,28 +378,27 @@ func (l Lyrics) EmbeddedText(replace bool, targetLang string) string {
 	return strings.Join(out, "\n")
 }
 
-func formatLRCStamp(ms int64, precision int) string {
-	if precision == 3 {
-		return fmt.Sprintf("%02d:%02d.%03d", ms/60000, ms/1000%60, ms%1000)
+func (s stamp) formatLRC() string {
+	if s.prec == 3 {
+		return fmt.Sprintf("%02d:%02d.%03d", s.ms/60000, s.ms/1000%60, s.ms%1000)
 	}
-	return fmt.Sprintf("%02d:%02d.%02d", ms/60000, ms/1000%60, ms%1000/10)
+	return fmt.Sprintf("%02d:%02d.%02d", s.ms/60000, s.ms/1000%60, s.ms%1000/10)
 }
 
-func renderSpans(b *strings.Builder, spans []lyricSpan, fallbackEnd int64, fallbackEndPrec int, hasFallbackEnd bool) {
+func renderSpans(b *strings.Builder, spans []lyricSpan, fallbackEnd stamp) {
 	for _, sp := range spans {
 		b.WriteByte('<')
-		b.WriteString(formatLRCStamp(sp.begin, sp.beginPrec))
+		b.WriteString(sp.begin.formatLRC())
 		b.WriteByte('>')
 		b.WriteString(sp.text)
 	}
-	last := spans[len(spans)-1]
-	if last.hasEnd {
+	end := spans[len(spans)-1].end
+	if !end.ok {
+		end = fallbackEnd
+	}
+	if end.ok {
 		b.WriteByte('<')
-		b.WriteString(formatLRCStamp(last.end, last.endPrec))
-		b.WriteByte('>')
-	} else if hasFallbackEnd {
-		b.WriteByte('<')
-		b.WriteString(formatLRCStamp(fallbackEnd, fallbackEndPrec))
+		b.WriteString(end.formatLRC())
 		b.WriteByte('>')
 	}
 }
@@ -398,19 +406,149 @@ func renderSpans(b *strings.Builder, spans []lyricSpan, fallbackEnd int64, fallb
 func (l Lyrics) Render(opts LyricsRenderOptions) string {
 	switch opts.Format {
 	case "ttml":
-		if !l.validTTML {
-			return ""
-		}
-		return l.Raw
+		return l.renderTTML(opts)
 	default:
 		return l.renderLRC(opts)
 	}
 }
 
-func writeLRCLine(b *strings.Builder, stamp, text string, spans []lyricSpan, ln lyricLine, syllable bool) {
-	b.WriteString(stamp)
+var xmlLangAttr = regexp.MustCompile(`(\sxml:lang\s*=\s*)(?:"[^"]*"|'[^']*')`)
+
+func replaceXMLLang(openTag, newLang string) string {
+	var esc strings.Builder
+	_ = xml.EscapeText(&esc, []byte(newLang))
+	escaped := esc.String()
+	if loc := xmlLangAttr.FindStringSubmatchIndex(openTag); loc != nil {
+		return openTag[:loc[3]] + `"` + escaped + `"` + openTag[loc[1]:]
+	}
+	if strings.HasSuffix(openTag, "/>") {
+		return openTag[:len(openTag)-2] + ` xml:lang="` + escaped + `"/>`
+	}
+	if strings.HasSuffix(openTag, ">") {
+		return openTag[:len(openTag)-1] + ` xml:lang="` + escaped + `">`
+	}
+	return openTag
+}
+
+func (l Lyrics) hasReplacement(rep *localizedTrack) bool {
+	if rep == nil || rep.lang == "" {
+		return false
+	}
+	for _, ln := range l.lines {
+		if ln.key != "" && rep.lines[ln.key].rawXML != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func trackOrdinal(tr *localizedTrack) int {
+	if tr == nil {
+		return -1
+	}
+	return tr.ordinal
+}
+
+func shouldDropMeta(local string, keepSub, keepTranslit int, transOrd, translitOrd *int) bool {
+	switch local {
+	case "translations":
+		return keepSub < 0
+	case "transliterations":
+		return keepTranslit < 0
+	case "translation":
+		drop := *transOrd != keepSub
+		*transOrd++
+		return drop
+	case "transliteration":
+		drop := *translitOrd != keepTranslit
+		*translitOrd++
+		return drop
+	default:
+		return false
+	}
+}
+
+func replacementXML(rep *localizedTrack, attrs []xml.Attr, openTag string) string {
+	if rep == nil || strings.HasSuffix(openTag, "/>") {
+		return ""
+	}
+	if key := attrValue(attrs, "key"); key != "" {
+		return rep.lines[key].rawXML
+	}
+	return ""
+}
+
+func (l Lyrics) renderTTML(opts LyricsRenderOptions) string {
+	if !l.validTTML {
+		return ""
+	}
+	rep, sub, translit := l.selectTracks(opts)
+	if rep == nil && len(l.subtitles) == 0 && len(l.replacements) == 0 && len(l.transliterations) == 0 {
+		return l.Raw
+	}
+
+	needLangUpdate := l.hasReplacement(rep)
+	keepSub, keepTranslit := trackOrdinal(sub), trackOrdinal(translit)
+
+	var b strings.Builder
+	b.Grow(len(l.Raw))
+	d := xml.NewDecoder(strings.NewReader(l.Raw))
+	cursor, inMeta, transOrd, translitOrd := 0, 0, 0, 0
+	seenRoot := false
+
+	for {
+		prevOff := int(d.InputOffset())
+		tok, err := d.Token()
+		if err != nil {
+			break
+		}
+		endOff := int(d.InputOffset())
+		switch x := tok.(type) {
+		case xml.StartElement:
+			elemStart := prevOff + max(0, strings.IndexByte(l.Raw[prevOff:endOff], '<'))
+			if !seenRoot {
+				seenRoot = true
+				if needLangUpdate {
+					b.WriteString(l.Raw[cursor:elemStart])
+					b.WriteString(replaceXMLLang(l.Raw[elemStart:endOff], rep.lang))
+					cursor = endOff
+				}
+				continue
+			}
+			switch {
+			case x.Name.Local == "iTunesMetadata":
+				inMeta++
+			case inMeta > 0 && shouldDropMeta(x.Name.Local, keepSub, keepTranslit, &transOrd, &translitOrd):
+				b.WriteString(l.Raw[cursor:elemStart])
+				if err := d.Skip(); err != nil {
+					return l.Raw
+				}
+				cursor = int(d.InputOffset())
+			case x.Name.Local == "p":
+				if repl := replacementXML(rep, x.Attr, l.Raw[elemStart:endOff]); repl != "" {
+					b.WriteString(l.Raw[cursor:endOff])
+					if err := d.Skip(); err != nil {
+						return l.Raw
+					}
+					b.WriteString(repl)
+					b.WriteString("</p>")
+					cursor = int(d.InputOffset())
+				}
+			}
+		case xml.EndElement:
+			if x.Name.Local == "iTunesMetadata" {
+				inMeta--
+			}
+		}
+	}
+	b.WriteString(l.Raw[cursor:])
+	return b.String()
+}
+
+func writeLRCLine(b *strings.Builder, prefix, text string, spans []lyricSpan, end stamp, syllable bool) {
+	b.WriteString(prefix)
 	if syllable && len(spans) > 0 {
-		renderSpans(b, spans, ln.endMs, ln.endPrec, ln.hasEnd)
+		renderSpans(b, spans, end)
 	} else {
 		b.WriteString(text)
 	}
@@ -423,32 +561,22 @@ func (l Lyrics) renderLRC(opts LyricsRenderOptions) string {
 	}
 	hasTimed := false
 	for _, ln := range l.lines {
-		if ln.timed {
+		if ln.begin.ok {
 			hasTimed = true
 			break
 		}
 	}
 
-	var rep, sub, translit *localizedTrack
-	if opts.Replace {
-		rep = matchTrack(l.replacements, opts.TargetLang)
-	}
-	if opts.Extra == "translation" || opts.Extra == "both" {
-		sub = matchTrack(l.subtitles, opts.TargetLang)
-	}
-	if (opts.Extra == "transliteration" || opts.Extra == "both") && len(l.transliterations) > 0 {
-		translit = &l.transliterations[0]
-	}
-
+	rep, sub, translit := l.selectTracks(opts)
 	syllable := hasTimed && opts.Syllable
 	var b strings.Builder
 	for _, ln := range l.lines {
-		if hasTimed && !ln.timed {
+		if hasTimed && !ln.begin.ok {
 			continue
 		}
-		var stamp string
+		var prefix string
 		if hasTimed {
-			stamp = "[" + formatLRCStamp(ln.ms, ln.msPrec) + "]"
+			prefix = "[" + ln.begin.formatLRC() + "]"
 		}
 		text, spans := ln.text, ln.spans
 		if rep != nil && ln.key != "" {
@@ -456,16 +584,16 @@ func (l Lyrics) renderLRC(opts LyricsRenderOptions) string {
 				text, spans = r.text, r.spans
 			}
 		}
-		writeLRCLine(&b, stamp, text, spans, ln, syllable)
+		writeLRCLine(&b, prefix, text, spans, ln.end, syllable)
 
 		if translit != nil && ln.key != "" {
 			if tr, ok := translit.lines[ln.key]; ok {
-				writeLRCLine(&b, stamp, tr.text, tr.spans, ln, syllable)
+				writeLRCLine(&b, prefix, tr.text, tr.spans, ln.end, syllable)
 			}
 		}
 		if sub != nil && ln.key != "" {
 			if s, ok := sub.lines[ln.key]; ok {
-				writeLRCLine(&b, stamp, s.text, nil, ln, false)
+				writeLRCLine(&b, prefix, s.text, nil, ln.end, false)
 			}
 		}
 	}

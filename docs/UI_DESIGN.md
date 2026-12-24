@@ -37,7 +37,7 @@ AM Tagger 主界面骨架已稳定，当前处于细节打磨阶段。本文档�
 
 | 文件 / 目录 | 职责 |
 | --- | --- |
-| [kit/](../internal/ui/kit/) | 零业务依赖的公用 UI 原语与设计 Token（主题/排版/动效 Token、按钮族、`Input`、泛型 `Select`/`Segmented`、`Checkbox`/`TriCheckbox`、`FormSection`/`FormRow`/`Empty`/`Popover`、`ModalHost`/`ModalHeader`、`ToastHost`/`ToastController`） |
+| [kit/](../internal/ui/kit/) | 零业务依赖的公用 UI 原语与设计 Token（主题/排版/动效 Token、按钮族、`Input`、泛型 `Select`/`Segmented`、`Checkbox`/`TriCheckbox`/`Switch`、`FormSection`/`FormRow`/`Empty`/`Popover`、`ModalHost`/`ModalHeader`、`ToastHost`/`ToastController`） |
 | [theme.go](../internal/ui/theme.go) | 应用主题入口与品牌图标装配（复用 `kit.Theme` 与平台字体） |
 | [workspace.go](../internal/ui/workspace.go) | 根视图、标题栏、顶部操作与快速设置卡片、全局提示桥接、i18n 与主题挂载 |
 | [track_list.go](../internal/ui/track_list.go) | 左侧文件列表卡片、导入按钮组、显示列 Popover、表头排序与拖拽调序 |

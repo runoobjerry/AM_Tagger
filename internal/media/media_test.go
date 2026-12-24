@@ -253,6 +253,62 @@ func TestLyricsSidecarValidationAndReplacement(t *testing.T) {
 	if string(lrcData) != "[00:01.000]简体原文\n[00:01.000]翻译行" {
 		t.Fatalf("unexpected lrc sidecar: %q", string(lrcData))
 	}
+
+	// TTML sidecar applies in-place replacement and filters extra tracks according to LyricsExtra.
+	b3 := sample(t, "loc_ttml.m4a")
+	ttmlLyrics, err := applemusic.ParseLyrics(`<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Line" xml:lang="zh-Hant"><head><metadata><iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal"><translations><translation type="subtitle" xml:lang="zh-Hans"><text for="L1">翻译行</text></translation><translation type="replacement" xml:lang="zh-Hans"><text for="L1">简体原文</text></translation></translations><transliterations><transliteration xml:lang="zh-Latn-pinyin"><text for="L1">jian ti</text></transliteration></transliterations></iTunesMetadata></metadata></head><body><div><p begin="1.000" end="2.000" itunes:key="L1">繁體原文</p></div></body></tt>`)
+	must(t, err)
+	b3.Album.Tracks[0].Lyrics = ttmlLyrics
+	b3.Settings.Download = true
+	b3.Settings.Format = "ttml"
+	b3.Settings.LyricsExtra = "translation"
+	b3.Settings.LyricsReplace = true
+	b3.Settings.Locale = "zh-Hans-CN"
+	r3 := b3.Write(t.Context(), nil)
+	must(t, r3.Items[0].Err)
+	ttmlData, err := os.ReadFile(filepath.Join(b3.Files[0].Root, "loc_ttml.ttml"))
+	must(t, err)
+	gotTTML := string(ttmlData)
+	if !strings.Contains(gotTTML, `xml:lang="zh-Hans"`) ||
+		!strings.Contains(gotTTML, `<p begin="1.000" end="2.000" itunes:key="L1">简体原文</p>`) ||
+		!strings.Contains(gotTTML, `<translation type="subtitle" xml:lang="zh-Hans"><text for="L1">翻译行</text></translation>`) ||
+		strings.Contains(gotTTML, `type="replacement"`) ||
+		strings.Contains(gotTTML, "<transliterations>") {
+		t.Fatalf("unexpected ttml sidecar: %q", gotTTML)
+	}
+
+	// Format="both" exports both .lrc and .ttml for valid TTML, and exports only .lrc when TTML is untimed.
+	b4 := sample(t, "both.m4a")
+	b4.Album.Tracks[0].Lyrics = ttmlLyrics
+	b4.Settings.Download = true
+	b4.Settings.Format = "both"
+	b4.Settings.LyricsExtra = "translation"
+	b4.Settings.LyricsReplace = true
+	b4.Settings.Locale = "zh-Hans-CN"
+	r4 := b4.Write(t.Context(), nil)
+	must(t, r4.Items[0].Err)
+	bothLRC, err := os.ReadFile(filepath.Join(b4.Files[0].Root, "both.lrc"))
+	must(t, err)
+	bothTTML, err := os.ReadFile(filepath.Join(b4.Files[0].Root, "both.ttml"))
+	must(t, err)
+	if string(bothLRC) != "[00:01.000]简体原文\n[00:01.000]翻译行" || string(bothTTML) != gotTTML {
+		t.Fatalf("unexpected both export:\nlrc=%q\nttml=%q", string(bothLRC), string(bothTTML))
+	}
+
+	b5 := sample(t, "both_plain.m4a")
+	b5.Album.Tracks[0].Lyrics = plainLyrics
+	b5.Settings.Download = true
+	b5.Settings.Format = "both"
+	r5 := b5.Write(t.Context(), nil)
+	must(t, r5.Items[0].Err)
+	plainLRC, err := os.ReadFile(filepath.Join(b5.Files[0].Root, "both_plain.lrc"))
+	must(t, err)
+	if string(plainLRC) != "纯文本歌词" {
+		t.Fatalf("expected plain .lrc in both mode, got %q", string(plainLRC))
+	}
+	if _, err := os.Stat(filepath.Join(b5.Files[0].Root, "both_plain.ttml")); !os.IsNotExist(err) {
+		t.Fatalf("expected invalid .ttml to be skipped in both mode, stat err=%v", err)
+	}
 }
 
 func TestConflictAndPath(t *testing.T) {

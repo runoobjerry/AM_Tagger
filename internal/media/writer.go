@@ -36,10 +36,43 @@ type Progress struct {
 	Source, Target string
 }
 
+type lyricFile struct {
+	name, format string
+}
+
 type job struct {
 	Slot
-	target, lyrics string
-	err            error
+	target string
+	lyrics []lyricFile
+	err    error
+}
+
+func planLyrics(format, target string, l applemusic.Lyrics) ([]lyricFile, error) {
+	stem := strings.TrimSuffix(target, filepath.Ext(target))
+	switch format {
+	case "lrc":
+		if l.Text != "" {
+			return []lyricFile{{name: stem + ".lrc", format: "lrc"}}, nil
+		}
+	case "ttml":
+		if l.ValidTTML() {
+			return []lyricFile{{name: stem + ".ttml", format: "ttml"}}, nil
+		}
+	case "both":
+		var out []lyricFile
+		if l.Text != "" {
+			out = append(out, lyricFile{name: stem + ".lrc", format: "lrc"})
+		}
+		if l.ValidTTML() {
+			out = append(out, lyricFile{name: stem + ".ttml", format: "ttml"})
+		}
+		return out, nil
+	default:
+		if l.Text != "" {
+			return nil, ErrPath
+		}
+	}
+	return nil, nil
 }
 
 func (b Batch) plan() []job {
@@ -59,22 +92,14 @@ func (b Batch) plan() []job {
 			}
 		}
 		if b.Settings.Download {
-			switch b.Settings.Format {
-			case "lrc":
-				if slot.Track.Lyrics.Text != "" {
-					j.lyrics = strings.TrimSuffix(j.target, filepath.Ext(j.target)) + ".lrc"
-				}
-			case "ttml":
-				if slot.Track.Lyrics.ValidTTML() {
-					j.lyrics = strings.TrimSuffix(j.target, filepath.Ext(j.target)) + ".ttml"
-				}
-			default:
-				if slot.Track.Lyrics.Text != "" {
-					j.err = ErrPath
-				}
-			}
+			j.lyrics, j.err = planLyrics(b.Settings.Format, j.target, slot.Track.Lyrics)
 		}
-		for _, name := range []string{j.target, j.lyrics} {
+		names := make([]string, 0, 1+len(j.lyrics))
+		names = append(names, j.target)
+		for _, lf := range j.lyrics {
+			names = append(names, lf.name)
+		}
+		for _, name := range names {
 			if name == "" {
 				continue
 			}
@@ -115,7 +140,10 @@ func (j job) check(cover bool) error {
 			return err
 		}
 	}
-	names := []string{j.lyrics}
+	names := make([]string, 0, len(j.lyrics)+1)
+	for _, lf := range j.lyrics {
+		names = append(names, lf.name)
+	}
 	if cover {
 		names = append(names, "Cover.jpg")
 	}
@@ -192,7 +220,7 @@ func (b Batch) write(j job, covered map[string]bool) (bool, error) {
 	needCover := len(cover) > 0 && !covered[dir]
 	tags := tagsFor(b.Album, j.Track, b.Settings)
 	edit := len(tags) > 0 || len(cover) > 0 || b.Settings.Clear
-	if !edit && old == j.target && j.lyrics == "" {
+	if !edit && old == j.target && len(j.lyrics) == 0 {
 		return false, errNoChanges
 	}
 	if err := j.check(needCover); err != nil {
@@ -222,13 +250,16 @@ func (b Batch) write(j job, covered map[string]bool) (bool, error) {
 		}
 		sidecars = append(sidecars, "Cover.jpg")
 	}
-	if j.lyrics != "" {
-		data := j.Track.Lyrics.Render(lyricsRenderOptions(b.Settings))
-		defer func() { _ = stage.Remove(j.lyrics) }()
-		if err = stage.WriteFile(j.lyrics, []byte(data), 0o644); err != nil {
+	for _, lf := range j.lyrics {
+		opts := lyricsRenderOptions(b.Settings)
+		opts.Format = lf.format
+		data := j.Track.Lyrics.Render(opts)
+		name := lf.name
+		defer func() { _ = stage.Remove(name) }()
+		if err = stage.WriteFile(name, []byte(data), 0o644); err != nil {
 			return false, err
 		}
-		sidecars = append(sidecars, j.lyrics)
+		sidecars = append(sidecars, name)
 	}
 
 	published := false

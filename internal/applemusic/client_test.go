@@ -71,9 +71,48 @@ func TestLyricsTTMLAdvanced(t *testing.T) {
 	if err != nil || !l.ValidTTML() {
 		t.Fatalf("parse failed: %v valid=%v", err, l.ValidTTML())
 	}
-	if l.Render(LyricsRenderOptions{Format: "ttml"}) != raw {
-		t.Fatal("ttml must be preserved verbatim")
+	// TTML with Extra="none" and Replace=false strips translations/transliterations while keeping original body.
+	ttmlNone := l.Render(LyricsRenderOptions{Format: "ttml", Extra: "none", Replace: false})
+	if strings.Contains(ttmlNone, "<translations>") || strings.Contains(ttmlNone, "<transliterations>") || !strings.Contains(ttmlNone, `xml:lang="ja"`) || !strings.Contains(ttmlNone, "繁體") {
+		t.Fatalf("unexpected ttml (none, no replace):\n%s", ttmlNone)
 	}
+	if reparsed, err := ParseLyrics(ttmlNone); err != nil || !reparsed.ValidTTML() || reparsed.Text != "夜明け(風)\n繁體 歌詞" {
+		t.Fatalf("reparsed ttmlNone invalid: err=%v valid=%v text=%q", err, reparsed.ValidTTML(), reparsed.Text)
+	}
+
+	// TTML with Extra="both" and Replace=true applies in-place replacement and keeps only selected subtitle + transliteration.
+	ttmlBoth := l.Render(LyricsRenderOptions{Format: "ttml", Extra: "both", Replace: true, TargetLang: "zh-Hans_CN"})
+	if !strings.Contains(ttmlBoth, `xml:lang="zh-Hans"`) ||
+		!strings.Contains(ttmlBoth, `<p begin="4.000" end="5.000" itunes:key="L2">简体歌词</p>`) ||
+		strings.Contains(ttmlBoth, `type="replacement"`) ||
+		strings.Contains(ttmlBoth, "拂曉的車站") ||
+		!strings.Contains(ttmlBoth, "拂晓的车站") ||
+		!strings.Contains(ttmlBoth, `<transliteration xml:lang="ja-Latn">`) {
+		t.Fatalf("unexpected ttml (both, replace):\n%s", ttmlBoth)
+	}
+	reparsedBoth, err := ParseLyrics(ttmlBoth)
+	if err != nil || !reparsedBoth.ValidTTML() {
+		t.Fatalf("reparsed ttmlBoth invalid: err=%v valid=%v", err, reparsedBoth.ValidTTML())
+	}
+
+	// TTML with Extra="translation" and Replace=false keeps matching subtitle and drops transliterations & replacement.
+	ttmlSub := l.Render(LyricsRenderOptions{Format: "ttml", Extra: "translation", Replace: false, TargetLang: "zh-Hant-TW"})
+	if !strings.Contains(ttmlSub, "拂曉的車站") ||
+		strings.Contains(ttmlSub, "拂晓的车站") ||
+		strings.Contains(ttmlSub, `type="replacement"`) ||
+		strings.Contains(ttmlSub, "<transliterations>") ||
+		!strings.Contains(ttmlSub, "繁體") {
+		t.Fatalf("unexpected ttml (translation, no replace):\n%s", ttmlSub)
+	}
+
+	// TTML with Extra="transliteration" and Replace=true drops <translations> container and keeps <transliterations>.
+	ttmlTranslit := l.Render(LyricsRenderOptions{Format: "ttml", Extra: "transliteration", Replace: true, TargetLang: "zh-Hans"})
+	if strings.Contains(ttmlTranslit, "<translations>") ||
+		!strings.Contains(ttmlTranslit, "<transliterations>") ||
+		!strings.Contains(ttmlTranslit, `<p begin="4.000" end="5.000" itunes:key="L2">简体歌词</p>`) {
+		t.Fatalf("unexpected ttml (transliteration, replace):\n%s", ttmlTranslit)
+	}
+
 	if got := l.EmbeddedText(false, "zh-Hans_CN"); got != "夜明け(風)\n繁體 歌詞" {
 		t.Fatalf("embedded without replacement: %q", got)
 	}
@@ -88,6 +127,9 @@ func TestLyricsTTMLAdvanced(t *testing.T) {
 	}, "\n")
 	if got := l.Render(LyricsRenderOptions{Format: "lrc", Syllable: true, Extra: "both", Replace: true, TargetLang: "zh-Hans_CN"}); got != wantEnhanced {
 		t.Fatalf("enhanced lrc mismatch:\ngot:\n%s\nwant:\n%s", got, wantEnhanced)
+	}
+	if got := reparsedBoth.Render(LyricsRenderOptions{Format: "lrc", Syllable: true, Extra: "both", Replace: false, TargetLang: "zh-Hans_CN"}); got != wantEnhanced {
+		t.Fatalf("reparsed TTML -> LRC mismatch:\ngot:\n%s\nwant:\n%s", got, wantEnhanced)
 	}
 	wantLine := strings.Join([]string{
 		"[00:01.000]夜明け(風)",
@@ -118,6 +160,18 @@ func TestLyricsTTMLAdvanced(t *testing.T) {
 		if parsed.Text == "" {
 			t.Fatalf("%s: expected plain text to remain available", name)
 		}
+	}
+
+	// Compact single-line TTML with replacement-only <translations>, <songwriters>, and syllable <span> replacement.
+	compact := `<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" itunes:timing="Word" xml:lang="zh-Hant"><head><metadata><iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal"><translations><translation xml:lang="zh-Hans" type="replacement"><text for="L1"><span begin="1.000" end="1.500">对</span><span begin="1.500" end="2.000">手</span></text></translation></translations><songwriters><songwriter>Writer</songwriter></songwriters><transliterations><transliteration xml:lang="zh-Latn-pinyin"><text for="L1">dui shou</text></transliteration></transliterations></iTunesMetadata></metadata></head><body><div><p begin="1.000" end="2.000" itunes:key="L1" ttm:agent="v1"><span begin="1.000" end="1.500">對</span><span begin="1.500" end="2.000">手</span></p><p begin="2.500" end="3.000" itunes:key="L2" ttm:agent="v1">English</p></div></body></tt>`
+	cl, err := ParseLyrics(compact)
+	if err != nil || !cl.ValidTTML() {
+		t.Fatalf("parse compact failed: %v valid=%v", err, cl.ValidTTML())
+	}
+	gotCompact := cl.Render(LyricsRenderOptions{Format: "ttml", Extra: "translation", Replace: true, TargetLang: "zh-Hans-CN"})
+	wantCompact := `<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" itunes:timing="Word" xml:lang="zh-Hans"><head><metadata><iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal"><songwriters><songwriter>Writer</songwriter></songwriters></iTunesMetadata></metadata></head><body><div><p begin="1.000" end="2.000" itunes:key="L1" ttm:agent="v1"><span begin="1.000" end="1.500">对</span><span begin="1.500" end="2.000">手</span></p><p begin="2.500" end="3.000" itunes:key="L2" ttm:agent="v1">English</p></div></body></tt>`
+	if gotCompact != wantCompact {
+		t.Fatalf("compact ttml mismatch:\ngot:\n%s\nwant:\n%s", gotCompact, wantCompact)
 	}
 }
 

@@ -125,7 +125,7 @@ func (m *Model) lyricsModal(closeDialog func()) {
 	ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(520), s.Gap(24)).Children(func() {
 		kit.FormSection(lucide.FileMusic(), m.tr("lyricsExportSection"), func() {
 			kit.FormRow(m.tr("lyricsFormat"), m.tr("lyricsFormatDesc"), func() {
-				kit.Select(m.Format, []string{"lrc", "ttml"}, m.tr).Style(s.Width(180)).OnChange(m.save)
+				kit.Select(m.Format, []string{"lrc", "ttml", "both"}, m.tr).Style(s.Width(180)).OnChange(m.save)
 			})
 			kit.FormRow(m.tr("lyricsSync"), m.tr("lyricsSyncDesc"), func() {
 				kit.Segmented(m.LyricsSyllable, false, []bool{true, false}, func(v bool) string {
@@ -160,7 +160,7 @@ func (m *Model) lyricsModal(closeDialog func()) {
 				}).Style(s.Width(180)).OnChange(m.save)
 			})
 			kit.FormRow(m.tr("lyricsReplace"), m.tr("lyricsReplaceDesc"), func() {
-				kit.Segmented(m.LyricsReplace, false, []bool{true, false}, m.toggleText).OnChange(m.save)
+				kit.Switch(m.LyricsReplace, m.tr("lyricsReplace")).OnChange(m.save)
 			})
 		})
 	})

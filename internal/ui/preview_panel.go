@@ -34,6 +34,7 @@ const (
 //nolint:gocyclo,funlen // declarative MyGo view mounts derived preview signals in a single pass
 func (m *Model) preview() {
 	tab := ui.NewSignal(0)
+	previewFmt := ui.NewSignal("lrc")
 	current := ui.NewMemoFunc(func() media.Slot {
 		return m.Current()
 	}, func(a, b media.Slot) bool {
@@ -86,17 +87,24 @@ func (m *Model) preview() {
 			}
 			ui.ScrollView().Style(kit.Grow, s.Width(s.Fill), s.Gap(6)).Children(func() {
 				if pm == previewLyrics {
+					ui.Show(func() bool { return m.Format.Get() == "both" }, func() {
+						kit.Segmented(previewFmt, true, []string{"lrc", "ttml"}, m.tr)
+					})
 					ui.Text(func() string {
 						slot := current.Get()
 						if slot.Track == nil {
 							return ""
+						}
+						format := m.Format.Get()
+						if format == "both" {
+							format = previewFmt.Get()
 						}
 						lang := m.LyricsLocale.Get()
 						if lang == "" {
 							lang = m.Locale.Get()
 						}
 						text := slot.Track.Lyrics.Render(applemusic.LyricsRenderOptions{
-							Format:     m.Format.Get(),
+							Format:     format,
 							Syllable:   m.LyricsSyllable.Get(),
 							Extra:      m.LyricsExtra.Get(),
 							Replace:    m.LyricsReplace.Get(),
