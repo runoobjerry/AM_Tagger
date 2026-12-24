@@ -153,7 +153,7 @@ func renderTheme(dark bool, album *applemusic.Album, cover *ui.Bitmap, outDir st
 	}
 
 	src := filepath.Join("tmp", "promo", fmt.Sprintf("frame-%s-29.png", name))
-	dst := filepath.Join(outDir, fmt.Sprintf("am-tagger-%s-4k.png", name))
+	dst := filepath.Join(outDir, fmt.Sprintf("am-tagger-macos-%s-4k.png", name))
 	if err := os.Rename(src, dst); err != nil {
 		return fmt.Errorf("move %s -> %s: %w", src, dst, err)
 	}
@@ -268,7 +268,10 @@ func promoBackdrop(dark bool, windowContent func()) {
 				s.Radius(16),
 				s.Overflow(s.Clip),
 				s.Background(windowBg),
-			).Children(windowContent)
+			).Children(func() {
+				windowContent()
+				macOSTitleBar(dark, windowBg)
+			})
 
 			// Crisp hairline frame rim painted above the clipped content
 			ui.Box().Style(
@@ -278,5 +281,56 @@ func promoBackdrop(dark bool, windowContent func()) {
 				s.BorderColor(frameBorder),
 			)
 		})
+	})
+}
+
+func macOSTitleBar(dark bool, bg s.Color) {
+	titleColor := s.Hex("#1f1f1f")
+	type light struct {
+		fill   s.Color
+		border s.Color
+	}
+	lights := []light{
+		{fill: s.Hex("#ff5f57"), border: s.Hex("#e0443e").Alpha(0.75)},
+		{fill: s.Hex("#febc2e"), border: s.Hex("#d89e24").Alpha(0.75)},
+		{fill: s.Hex("#28c840"), border: s.Hex("#1aab29").Alpha(0.75)},
+	}
+	if dark {
+		titleColor = s.Hex("#e6e6e6")
+		lights = []light{
+			{fill: s.Hex("#ff5f57"), border: s.RGBA(255, 255, 255, 0.14)},
+			{fill: s.Hex("#febc2e"), border: s.RGBA(255, 255, 255, 0.14)},
+			{fill: s.Hex("#28c840"), border: s.RGBA(255, 255, 255, 0.14)},
+		}
+	}
+
+	ui.Row().Style(
+		s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0),
+		s.Height(32),
+		s.Background(bg),
+		s.Align(s.Center), s.Justify(s.Center),
+	).Children(func() {
+		ui.Row().Style(
+			s.Position(s.Absolute), s.Left(14),
+			s.Height(s.Fill),
+			s.Align(s.Center),
+			s.Gap(8),
+		).Children(func() {
+			for _, l := range lights {
+				ui.Box().Style(
+					s.Size(12),
+					s.Radius(6),
+					s.Background(l.fill),
+					s.BorderWidth(0.5),
+					s.BorderColor(l.border),
+				)
+			}
+		})
+		ui.Text("AM Tagger").Style(
+			s.FontSize(14),
+			s.FontWeight(500),
+			s.TextColor(titleColor),
+			s.SingleLine(true),
+		)
 	})
 }
