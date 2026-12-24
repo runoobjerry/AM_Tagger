@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"image/jpeg"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -130,21 +132,25 @@ func tagsFor(a *applemusic.Album, t *applemusic.Track, s config.Settings) map[st
 		}
 	}
 	if s.Fields["credits"] {
-		if len(t.Lyrics.Writers) > 0 {
-			tags["LYRICIST"] = t.Lyrics.Writers
-		}
-		for role, people := range t.Credits {
+		for _, role := range slices.Sorted(maps.Keys(t.Credits)) {
 			key := strings.ToUpper(strings.Join(strings.Fields(role), " "))
 			if strings.ContainsRune(key, 0) {
 				continue
 			}
-			// Avoid aliasing standard properties when the role itself is e.g. Artist.
 			switch key {
-			case "TITLE", "ARTIST", "ALBUM", "ALBUMARTIST", "COMPOSER", "GENRE", "DATE", "TRACKNUMBER", "DISCNUMBER", "ISRC", "UPC", "LABEL", "COPYRIGHT", "LYRICS", "LYRICIST", "COVERART":
+			case "LYRICS", "LYRICIST":
+				key = "LYRICIST"
+			// Avoid aliasing standard properties when the role itself is e.g. Artist.
+			case "TITLE", "ARTIST", "ALBUM", "ALBUMARTIST", "COMPOSER", "GENRE", "DATE", "TRACKNUMBER", "DISCNUMBER", "ISRC", "UPC", "LABEL", "COPYRIGHT", "COVERART":
 				key = "CREDIT " + key
 			}
-			for _, v := range people {
-				tags[key] = append(tags[key], names(v)...)
+			for _, v := range t.Credits[role] {
+				for _, name := range names(v) {
+					if key == "LYRICIST" && slices.Contains(tags[key], name) {
+						continue
+					}
+					tags[key] = append(tags[key], name)
+				}
 			}
 		}
 	}

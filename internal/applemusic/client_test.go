@@ -17,10 +17,10 @@ import (
 func TestLyrics(t *testing.T) {
 	raw := `<tt><songwriter>A</songwriter><p begin="01:02.345">Hi</p><p><span begin="4.56s">春</span><span begin="5">天</span></p></tt>`
 	l, err := ParseLyrics(raw)
-	if err != nil || l.Render("ttml", 2) != raw || l.Render("txt", 2) != "Hi\n春天" || l.Render("lrc", 2) != "[01:02.34]Hi\n[00:04.56]春天" || l.Render("lrc", 3) != "[01:02.345]Hi\n[00:04.560]春天" || l.Writers[0] != "A" {
+	if err != nil || l.Render("ttml", 2) != raw || l.Render("txt", 2) != "Hi\n春天" || l.Render("lrc", 2) != "[01:02.34]Hi\n[00:04.56]春天" || l.Render("lrc", 3) != "[01:02.345]Hi\n[00:04.560]春天" {
 		t.Fatal(l, err)
 	}
-	if l, err := ParseLyrics(""); err != nil || len(l.Writers) != 0 || l.Text != "" {
+	if l, err := ParseLyrics(""); err != nil || l.Text != "" {
 		t.Fatal(err)
 	}
 }
@@ -180,7 +180,7 @@ func TestFetch(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := a.Tracks[0]
-		if calls.Load() != want || a.Name != "中文" || a.CreditsUnavailable || s.Title != "中文" || s.Genre != "国语流行" || len(s.Credits) != 1 || len(s.Credits["Vocals"]) != 1 || s.Credits["Vocals"][0] != "歌手" || s.Lyrics.Text != "词" {
+		if calls.Load() != want || a.Name != "中文" || a.CreditsUnavailable || s.Title != "中文" || s.Genre != "国语流行" || len(s.Credits) != 2 || len(s.Credits["Vocals"]) != 1 || s.Credits["Vocals"][0] != "歌手" || len(s.Credits["Lyrics"]) != 1 || s.Credits["Lyrics"][0] != "歌手" || s.Lyrics.Text != "词" {
 			t.Fatal(a, calls.Load())
 		}
 	}

@@ -104,7 +104,6 @@
   "about": "About",
   "stack": "Built with MyGo · Lobe UI · TagLib, licensed under AGPL-3.0.",
   "tokenHint": "Get the token from your Apple Music web cookies",
-  "lyricist": "Lyricist",
   "validateError": "Verification failed. Check your connection and try again.",
   "phTitle": "Track title",
   "phArtist": "Artist",

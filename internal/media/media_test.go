@@ -40,7 +40,7 @@ func sample(t *testing.T, files ...string) Batch {
 	must(t, err)
 	for i, f := range files {
 		must(t, os.WriteFile(filepath.Join(dir, f), raw, 0o644))
-		a.Tracks = append(a.Tracks, applemusic.Track{Title: "春", Artist: "A, B", Composer: "C & D", Genre: "Pop", Number: i + 1, Total: len(files), Disc: 1, Discs: 1, ISRC: "XX", Lyrics: l, Credits: map[string][]string{"Guitar": {"Jim", "Ada"}}})
+		a.Tracks = append(a.Tracks, applemusic.Track{Title: "春", Artist: "A, B", Composer: "C & D", Genre: "Pop", Number: i + 1, Total: len(files), Disc: 1, Discs: 1, ISRC: "XX", Lyrics: l, Credits: map[string][]string{"Guitar": {"Jim", "Ada"}, "Lyrics": {"L1"}}})
 	}
 	fs, err := Scan([]string{dir})
 	must(t, err)
@@ -113,7 +113,7 @@ func TestRoundTrip(t *testing.T) {
 	run()
 	tags, err := taglib.ReadTags(p)
 	must(t, err)
-	for k, v := range map[string]string{"TITLE": "春", "ARTIST": "A|B", "COMPOSER": "C|D", "ALBUM": "专辑", "ALBUMARTIST": "A|B", "TRACKNUMBER": "1/1", "DISCNUMBER": "1/1", "DATE": "2026-03-01", "GENRE": "Pop", "UPC": "123", "ISRC": "XX", "LABEL": "studio", "COPYRIGHT": "2026", "GUITAR": "Jim|Ada", "LYRICS": "歌", "LYRICIST": "W"} {
+	for k, v := range map[string]string{"TITLE": "春", "ARTIST": "A|B", "COMPOSER": "C|D", "ALBUM": "专辑", "ALBUMARTIST": "A|B", "TRACKNUMBER": "1/1", "DISCNUMBER": "1/1", "DATE": "2026-03-01", "GENRE": "Pop", "UPC": "123", "ISRC": "XX", "LABEL": "studio", "COPYRIGHT": "2026", "GUITAR": "Jim|Ada", "LYRICS": "歌", "LYRICIST": "L1"} {
 		if strings.Join(tags[k], "|") != v {
 			t.Errorf("%s: %v", k, tags)
 		}
@@ -155,6 +155,21 @@ func TestRoundTrip(t *testing.T) {
 	must(t, err)
 	if len(im) > 0 || got["TITLE"] != nil || got["UPC"] != nil {
 		t.Fatal(got)
+	}
+}
+
+func TestLyricistMapping(t *testing.T) {
+	b := sample(t, "no-credit.m4a")
+	b.Album.Tracks[0].Credits = map[string][]string{"Guitar": {"Jim"}}
+	got := tagsFor(b.Album, &b.Album.Tracks[0], b.Settings)
+	if !slices.Equal(got["LYRICS"], []string{"歌"}) || len(got["LYRICIST"]) != 0 {
+		t.Fatalf("expected lyrics text without lyricist from TTML, got %v", got)
+	}
+
+	b.Album.Tracks[0].Credits = map[string][]string{"Lyrics": {"L1, L2"}, "Lyricist": {"L2", "L3"}}
+	got = tagsFor(b.Album, &b.Album.Tracks[0], b.Settings)
+	if !slices.Equal(got["LYRICS"], []string{"歌"}) || !slices.Equal(got["LYRICIST"], []string{"L2", "L3", "L1"}) || len(got["CREDIT LYRICS"]) != 0 || len(got["CREDIT LYRICIST"]) != 0 {
+		t.Fatalf("unexpected lyricist mapping: %v", got)
 	}
 }
 

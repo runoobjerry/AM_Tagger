@@ -151,12 +151,9 @@ func (m *Model) preview() {
 					if slot.Track == nil {
 						return nil
 					}
-					out := make(map[string]string, len(slot.Track.Credits)+1)
+					out := make(map[string]string, len(slot.Track.Credits))
 					for role, people := range slot.Track.Credits {
 						out[role] = strings.Join(people, ", ")
-					}
-					if len(slot.Track.Lyrics.Writers) > 0 {
-						out["\x00lyricist"] = strings.Join(slot.Track.Lyrics.Writers, ", ")
 					}
 					return out
 				}, nil)
@@ -165,25 +162,17 @@ func (m *Model) preview() {
 					if slot.Track == nil {
 						return nil
 					}
-					keys := slices.Sorted(maps.Keys(slot.Track.Credits))
-					if len(slot.Track.Lyrics.Writers) > 0 {
-						keys = append(keys, "\x00lyricist")
-					}
-					return keys
+					return slices.Sorted(maps.Keys(slot.Track.Credits))
 				}, slices.Equal)
 
 				ui.Show(func() bool { return len(creditKeys.Get()) > 0 }, func() {
 					ui.Text(m.tr("credits")).Style(kit.TextCaption, kit.TextStrong, kit.ToneSecondary, s.Padding(10, 0, 4, 0))
 				})
 				ui.For(creditKeys, func(k string) string { return k }, func(roleKey string) {
-					label := roleKey
-					if roleKey == "\x00lyricist" {
-						label = m.tr("lyricist")
-					}
 					val := ui.NewMemo(func() string {
 						return creditsMap.Get()[roleKey]
 					})
-					entry(label, val.Get, "credits", nil)
+					entry(roleKey, val.Get, "credits", nil)
 				})
 			})
 		})

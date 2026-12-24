@@ -20,7 +20,7 @@ AM Tagger 使用 Go 和 MyGo 原生 GPU 界面，在 macOS 和 Windows 上按 Ap
 
 1. 扫描器遍历文件和目录，仅接收 `.m4a` 与 `.mp4`，排除 `Cover.mp4`。它记录根目录、路径、文件身份、大小和修改时间，读取既有标签供排序和显示。文本列按自然顺序排序，音轨号先比碟号，再比音轨号。见 [scanner.go](../internal/media/scanner.go)。
 2. 客户端接受 `https://music.apple.com` 与 `https://beta.music.apple.com` 专辑链接，从网页脚本提取以 `eyJ` 开头的公开 JWT。有效期内直接复用内存或磁盘缓存令牌，仅在接口返回 HTTP 401 时通过 `singleflight` 合并刷新并重试一次。订阅归属区通过 `/v1/me/storefront` 在内存按令牌缓存并与目录请求并发拉取；订阅令牌缺失或归属区域校验失败时，仍可获取基础元数据和封面。见 [client.go](../internal/applemusic/client.go) 和 [auth.go](../internal/applemusic/auth.go)。
-3. 客户端用 `errgroup` 并发请求目标区目录、目标区支持的英文语言目录（通过 `/v1/storefronts/{region}` 解析并缓存，若所选语言已是该英文标签则复用）和有效订阅的归属区。目标区确定曲目顺序、本地化名称与首个流派值，英文语言目录提供英文角色；若英文角色获取失败则降级省略制作人员并通过提示条提醒。合并时先按曲目 ID 定位，再按人员 ID 匹配姓名，过滤重复的 `Composer` 和 `Lyrics`。订阅区歌词按曲目 ID 归并。
+3. 客户端用 `errgroup` 并发请求目标区目录、目标区支持的英文语言目录（通过 `/v1/storefronts/{region}` 解析并缓存，若所选语言已是该英文标签则复用）和有效订阅的归属区。目标区确定曲目顺序、本地化名称与首个流派值，英文语言目录提供英文角色；若英文角色获取失败则降级省略制作人员并通过提示条提醒。合并时先按曲目 ID 定位，再按人员 ID 匹配姓名，过滤重复的 `Composer`（保留 `Lyrics` 等制作人员角色）。订阅区歌词按曲目 ID 归并。
 4. `media.Match` 过滤专辑中的音乐视频，按列表当前位置配对。取消勾选保留槽位，排序或拖动会改变配对。假设本地有三个文件，专辑有两首歌，取消勾选首行后，第二行仍对应第二首，第三行不参与写入。
 5. 预览和写入共用 `media.Values`、`media.Filename` 和 `Lyrics.Render`。内嵌歌词使用纯文本，外置歌词独立选择 LRC、TTML 或 TXT。LRC 精度由「更多设置」弹窗控制。导入、获取、调整顺序和预览均不修改媒体文件。
 
@@ -32,7 +32,7 @@ AM Tagger 使用 Go 和 MyGo 原生 GPU 界面，在 macOS 和 Windows 上按 Ap
 
 重命名模板支持 `{title}`、`{artist}`、`{album}`、`{album_artist}`、`{track}`、`{track_total}`、`{disc}` 和 `{disc_total}`。数字占位符支持 `{track:02d}` 等补零格式。缺失的文本字段回退到对应的原标签值。文件名清洗处理非法字符和 Windows 保留名，并保留源扩展名。见 [template.go](../internal/media/template.go)。
 
-Artist、Album Artist 和 Composer 按英文逗号或 `&` 拆分为多值。制作人员共用 `credits` 开关，词作者写入 `LYRICIST`。与标准标签属性同名的制作人员角色使用 `CREDIT ` 前缀，避免覆盖标准标签。见 [tagger.go](../internal/media/tagger.go)。
+Artist、Album Artist 和 Composer 按英文逗号或 `&` 拆分为多值。制作人员共用 `credits` 开关，其中的 `Lyrics` 与 `Lyricist` 角色映射到 `LYRICIST`（多值拆分并去重），歌词正文写入 `LYRICS`；其余与标准标签属性同名的制作人员角色使用 `CREDIT ` 前缀，避免覆盖标准标签。见 [tagger.go](../internal/media/tagger.go)。
 
 | 环节 | 行为 |
 | --- | --- |

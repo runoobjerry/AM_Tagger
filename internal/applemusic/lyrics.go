@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -18,7 +17,6 @@ type line struct {
 
 type Lyrics struct {
 	Raw, Text string
-	Writers   []string
 	lines     []line
 }
 
@@ -53,14 +51,6 @@ func ParseLyrics(raw string) (Lyrics, error) {
 		switch x := tok.(type) {
 		case xml.StartElement:
 			switch x.Name.Local {
-			case "songwriter", "writer":
-				var name string
-				if err := d.DecodeElement(&name, &x); err != nil {
-					return Lyrics{}, err
-				}
-				if name = strings.TrimSpace(name); name != "" && !slices.Contains(l.Writers, name) {
-					l.Writers = append(l.Writers, name)
-				}
 			case "p":
 				inLine = true
 				timed = false

@@ -344,7 +344,7 @@ func merge(local, en, sub resource) *Album {
 					name = p.Attributes.Name
 				}
 				for _, role := range p.Attributes.RoleNames {
-					if role == "" || strings.EqualFold(role, "Composer") || strings.EqualFold(role, "Lyrics") || slices.Contains(t.Credits[role], name) {
+					if role == "" || strings.EqualFold(role, "Composer") || slices.Contains(t.Credits[role], name) {
 						continue
 					}
 					t.Credits[role] = append(t.Credits[role], name)
