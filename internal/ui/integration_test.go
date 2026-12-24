@@ -1,4 +1,4 @@
-package internal_test
+package ui_test
 
 import (
 	"bytes"
@@ -47,26 +47,26 @@ func TestAlbumToDisk(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/us/browse":
-			fmt.Fprint(w, `<script src="/index.js"></script>`)
+			_, _ = fmt.Fprint(w, `<script src="/index.js"></script>`)
 		case "/index.js":
-			fmt.Fprint(w, "eyJ0eXAiTest.fixture.only")
+			_, _ = fmt.Fprint(w, "eyJ0eXAiTest.fixture.only")
 		case "/v1/me/storefront":
-			fmt.Fprint(w, `{"data":[{"id":"jp"}]}`)
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"jp"}]}`)
 		case "/v1/storefronts/sg":
-			fmt.Fprint(w, `{"data":[{"id":"sg","attributes":{"defaultLanguageTag":"en-GB","supportedLanguageTags":["en-GB","zh-Hans-CN"]}}]}`)
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"sg","attributes":{"defaultLanguageTag":"en-GB","supportedLanguageTags":["en-GB","zh-Hans-CN"]}}]}`)
 		case "/v1/catalog/sg/albums/123":
-			fmt.Fprint(w, `{"data":[{"id":"123","attributes":{"name":"专辑","artistName":"歌手","artwork":{"url":"https://art.invalid/{w}x{h}.jpg","width":1200,"height":900}},"relationships":{"tracks":{"data":[{"id":"1","type":"songs","attributes":{"name":"月光","artistName":"歌手","trackNumber":1,"discNumber":1}}]}}}]}`)
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"123","attributes":{"name":"专辑","artistName":"歌手","artwork":{"url":"https://art.invalid/{w}x{h}.jpg","width":1200,"height":900}},"relationships":{"tracks":{"data":[{"id":"1","type":"songs","attributes":{"name":"月光","artistName":"歌手","trackNumber":1,"discNumber":1}}]}}}]}`)
 		case "/v1/catalog/jp/albums/123":
-			fmt.Fprint(w, `{"data":[{"relationships":{"tracks":{"data":[{"id":"1","relationships":{"lyrics":{"data":[{"attributes":{"ttml":"<tt><p begin='2.345'>月光</p></tt>"}}]}}}]}}}]}`)
+			_, _ = fmt.Fprint(w, `{"data":[{"relationships":{"tracks":{"data":[{"id":"1","relationships":{"lyrics":{"data":[{"attributes":{"ttml":"<tt><p begin='2.345'>月光</p></tt>"}}]}}}]}}}]}`)
 		case "/640x480.jpg":
 			previewDownloads.Add(1)
-			w.Write(previewCover.Bytes())
+			_, _ = w.Write(previewCover.Bytes())
 		case "/1200x900.jpg":
 			fullDownloads.Add(1)
-			w.Write(fullCover.Bytes())
+			_, _ = w.Write(fullCover.Bytes())
 		default:
 			t.Error("unexpected path", r.URL.Path)
-			w.WriteHeader(404)
+			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
 	defer server.Close()
@@ -82,11 +82,11 @@ func TestAlbumToDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 	in := filepath.Join(root, "original.m4a")
-	raw, err := os.ReadFile("../testdata/silence.m4a")
+	raw, err := os.ReadFile("../../testdata/silence.m4a")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(in, raw, 0644); err != nil {
+	if err = os.WriteFile(in, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	settings := config.Defaults()

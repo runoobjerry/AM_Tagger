@@ -72,6 +72,6 @@ Artist、Album Artist 和 Composer 按英文逗号或 `&` 拆分为多值。制�
 | 令牌探针、订阅降级、多区域合并、歌词转换 | [Apple Music 客户端测试](../internal/applemusic/client_test.go) |
 | 排序配对、标签读写、冲突与路径拦截、取消 | [媒体测试](../internal/media/media_test.go) |
 | 工作区状态、交互与 MyGo 信号 | [状态测试](../internal/ui/state_test.go)、[工作区测试](../internal/ui/workspace_test.go) |
-| 从获取元数据到写入磁盘 | [端到端测试](../internal/integration_test.go) |
+| 从获取元数据到写入磁盘 | [端到端测试](../internal/ui/integration_test.go) |
 
 真实 Apple Music 响应、系统文件选择器、GPU 窗口与静置资源占用需在目标设备上验证。
