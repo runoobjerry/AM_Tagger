@@ -30,10 +30,11 @@ type Model struct {
 	path                                  string
 	Version                               string
 	URL, Region, Locale, Format, Template *ui.Signal[string]
+	LyricsLocale, LyricsExtra             *ui.Signal[string]
+	LyricsSyllable, LyricsReplace         *ui.Signal[bool]
 	Rename, Download, Clear, SkipConfirm  *ui.Signal[bool]
 	Fields, Columns                       map[string]*ui.Signal[bool]
 	Language, Theme, User                 *ui.Signal[string]
-	Precision                             *ui.Signal[int]
 	Files                                 *ui.Signal[[]media.File]
 	Album                                 *ui.Signal[*applemusic.Album]
 	Cover                                 *ui.Signal[*ui.Bitmap]
@@ -50,43 +51,46 @@ type Model struct {
 
 func New(s config.Settings, path, version string, c *applemusic.Client, update func(func())) *Model {
 	m := &Model{
-		Checking:    ui.NewSignal(false),
-		Storefront:  ui.NewSignal("-"),
-		update:      update,
-		fetch:       c.Fetch,
-		validate:    c.Validate,
-		clearCache:  c.ClearCache,
-		path:        path,
-		Version:     version,
-		URL:         ui.NewSignal(""),
-		Region:      ui.NewSignal(s.Region),
-		Locale:      ui.NewSignal(s.Locale),
-		Format:      ui.NewSignal(s.Format),
-		Template:    ui.NewSignal(s.Template),
-		Rename:      ui.NewSignal(s.Rename),
-		Download:    ui.NewSignal(s.Download),
-		Clear:       ui.NewSignal(s.Clear),
-		SkipConfirm: ui.NewSignal(s.SkipConfirm),
-		Language:    ui.NewSignal(s.Language),
-		Theme:       ui.NewSignal(s.Theme),
-		User:        ui.NewSignal(s.MediaUserToken),
-		Precision:   ui.NewSignal(s.Precision),
-		Fields:      map[string]*ui.Signal[bool]{},
-		Columns:     map[string]*ui.Signal[bool]{},
-		Files:       ui.NewSignalFunc([]media.File(nil), func(_, _ []media.File) bool { return false }),
-		Album:       ui.NewSignal[*applemusic.Album](nil),
-		Cover:       ui.NewSignal[*ui.Bitmap](nil),
-		Selected:    ui.NewSignal(""),
-		SortKey:     ui.NewSignal(""),
-		Desc:        ui.NewSignal(false),
-		Preview:     ui.NewSignal(true),
-		Fetching:    ui.NewSignal(false),
-		Importing:   ui.NewSignal(false),
-		Notice:      ui.NewSignal[*Toast](nil),
-		Dialog:      ui.NewSignal(""),
-		Writing:     ui.NewSignal(false),
-		Progress:    ui.NewSignal(media.Progress{}),
-		Report:      ui.NewSignal[*media.Report](nil),
+		Checking:       ui.NewSignal(false),
+		Storefront:     ui.NewSignal("-"),
+		update:         update,
+		fetch:          c.Fetch,
+		validate:       c.Validate,
+		clearCache:     c.ClearCache,
+		path:           path,
+		Version:        version,
+		URL:            ui.NewSignal(""),
+		Region:         ui.NewSignal(s.Region),
+		Locale:         ui.NewSignal(s.Locale),
+		Format:         ui.NewSignal(s.Format),
+		Template:       ui.NewSignal(s.Template),
+		LyricsLocale:   ui.NewSignal(s.LyricsLocale),
+		LyricsExtra:    ui.NewSignal(s.LyricsExtra),
+		LyricsSyllable: ui.NewSignal(s.LyricsSyllable),
+		LyricsReplace:  ui.NewSignal(s.LyricsReplace),
+		Rename:         ui.NewSignal(s.Rename),
+		Download:       ui.NewSignal(s.Download),
+		Clear:          ui.NewSignal(s.Clear),
+		SkipConfirm:    ui.NewSignal(s.SkipConfirm),
+		Language:       ui.NewSignal(s.Language),
+		Theme:          ui.NewSignal(s.Theme),
+		User:           ui.NewSignal(s.MediaUserToken),
+		Fields:         map[string]*ui.Signal[bool]{},
+		Columns:        map[string]*ui.Signal[bool]{},
+		Files:          ui.NewSignalFunc([]media.File(nil), func(_, _ []media.File) bool { return false }),
+		Album:          ui.NewSignal[*applemusic.Album](nil),
+		Cover:          ui.NewSignal[*ui.Bitmap](nil),
+		Selected:       ui.NewSignal(""),
+		SortKey:        ui.NewSignal(""),
+		Desc:           ui.NewSignal(false),
+		Preview:        ui.NewSignal(true),
+		Fetching:       ui.NewSignal(false),
+		Importing:      ui.NewSignal(false),
+		Notice:         ui.NewSignal[*Toast](nil),
+		Dialog:         ui.NewSignal(""),
+		Writing:        ui.NewSignal(false),
+		Progress:       ui.NewSignal(media.Progress{}),
+		Report:         ui.NewSignal[*media.Report](nil),
 	}
 	for _, k := range config.Fields {
 		m.Fields[k] = ui.NewSignal(s.Fields[k])
@@ -102,12 +106,15 @@ func (m *Model) snapshot() config.Settings {
 	s := config.Settings{
 		Theme:          m.Theme.Peek(),
 		Language:       m.Language.Peek(),
-		Precision:      m.Precision.Peek(),
 		MediaUserToken: m.User.Peek(),
 		Region:         m.Region.Peek(),
 		Locale:         m.Locale.Peek(),
 		Template:       m.Template.Peek(),
 		Format:         m.Format.Peek(),
+		LyricsSyllable: m.LyricsSyllable.Peek(),
+		LyricsLocale:   m.LyricsLocale.Peek(),
+		LyricsExtra:    m.LyricsExtra.Peek(),
+		LyricsReplace:  m.LyricsReplace.Peek(),
 		Rename:         m.Rename.Peek(),
 		Download:       m.Download.Peek(),
 		Clear:          m.Clear.Peek(),
@@ -278,11 +285,13 @@ func (m *Model) Fetch() {
 		return
 	}
 	r := applemusic.Request{
-		URL:    m.URL.Peek(),
-		Region: m.Region.Peek(),
-		Locale: m.Locale.Peek(),
-		User:   m.User.Peek(),
-		Lyrics: m.Download.Peek(),
+		URL:            m.URL.Peek(),
+		Region:         m.Region.Peek(),
+		Locale:         m.Locale.Peek(),
+		LyricsLocale:   m.LyricsLocale.Peek(),
+		User:           m.User.Peek(),
+		Lyrics:         m.Download.Peek(),
+		LyricsSyllable: m.LyricsSyllable.Peek(),
 	}
 	m.Fetching.Set(true)
 	var prevID, prevArt string

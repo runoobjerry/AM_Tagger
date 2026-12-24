@@ -43,11 +43,13 @@ type Client struct {
 	http                *http.Client
 	web, api, cachePath string
 	now                 func() time.Time
+	retryBase           time.Duration
 	flight              singleflight.Group
 	mu                  sync.Mutex
 	token               tokenCache
 	userToken           string
 	userRegion          string
+	userLang            string
 	locales             map[string]storefrontLocale
 	lastMeta            *metaEntry
 	lastLyrics          *lyricsEntry
@@ -65,7 +67,7 @@ type tokenCache struct {
 }
 
 func NewClient(cacheDir string) *Client {
-	c := &Client{web: website, api: api, now: time.Now}
+	c := &Client{web: website, api: api, now: time.Now, retryBase: 200 * time.Millisecond}
 	c.http = &http.Client{
 		Timeout: 25 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -149,11 +151,14 @@ func (c *Client) apiDecode(ctx context.Context, address, user string, dst any) e
 	if !errors.Is(err, statusError(http.StatusUnauthorized)) {
 		return err
 	}
-	token, refreshErr := c.refreshPublic(ctx, token)
+	refreshed, refreshErr := c.refreshPublic(ctx, token)
 	if refreshErr != nil {
 		return refreshErr
 	}
-	return c.decode(ctx, address, token, user, dst)
+	if refreshed == token {
+		return err
+	}
+	return c.decode(ctx, address, refreshed, user, dst)
 }
 
 func (c *Client) findJWT(ctx context.Context, address string) (string, error) {
@@ -278,44 +283,73 @@ func (c *Client) clearStorefront(user string) {
 	c.mu.Lock()
 	if c.userToken == user {
 		c.userRegion = ""
+		c.userLang = ""
 	}
 	c.mu.Unlock()
 }
 
-func (c *Client) storefront(ctx context.Context, user string, refresh bool) string {
+type accountStorefront struct {
+	region      string
+	defaultLang string
+}
+
+func (c *Client) storefrontInfo(ctx context.Context, user string, refresh bool) (string, string) {
 	user = strings.TrimSpace(user)
 	if user == "" {
-		return ""
+		return "", ""
 	}
 	if !refresh {
 		c.mu.Lock()
 		if c.userToken == user && c.userRegion != "" {
-			sf := c.userRegion
+			sf, lang := c.userRegion, c.userLang
 			c.mu.Unlock()
-			return sf
+			return sf, lang
 		}
 		c.mu.Unlock()
 	}
-	var res struct{ Data []struct{ ID string } }
-	if err := c.apiDecode(ctx, c.api+"/v1/me/storefront", user, &res); err != nil || len(res.Data) == 0 || !region.MatchString(res.Data[0].ID) {
-		c.clearStorefront(user)
-		return ""
+	ch := c.flight.DoChan("sf:"+user, func() (any, error) {
+		fctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		var res struct {
+			Data []struct {
+				ID         string `json:"id"`
+				Attributes struct {
+					DefaultLanguageTag string `json:"defaultLanguageTag"`
+				} `json:"attributes"`
+			} `json:"data"`
+		}
+		if err := c.apiDecode(fctx, c.api+"/v1/me/storefront", user, &res); err != nil || len(res.Data) == 0 || !region.MatchString(res.Data[0].ID) {
+			c.clearStorefront(user)
+			return accountStorefront{}, nil
+		}
+		info := accountStorefront{
+			region:      res.Data[0].ID,
+			defaultLang: strings.TrimSpace(res.Data[0].Attributes.DefaultLanguageTag),
+		}
+		c.mu.Lock()
+		c.userToken = user
+		c.userRegion = info.region
+		c.userLang = info.defaultLang
+		c.mu.Unlock()
+		return info, nil
+	})
+	select {
+	case <-ctx.Done():
+		return "", ""
+	case r := <-ch:
+		info, _ := r.Val.(accountStorefront)
+		return info.region, info.defaultLang
 	}
-	sf := res.Data[0].ID
-	c.mu.Lock()
-	c.userToken = user
-	c.userRegion = sf
-	c.mu.Unlock()
-	return sf
 }
 
 func (c *Client) Validate(ctx context.Context, user string) (string, error) {
+	user = strings.TrimSpace(user)
 	if user == "" {
 		return "", nil
 	}
 	if _, err := c.public(ctx); err != nil {
 		return "", err
 	}
-	sf := c.storefront(ctx, user, true)
+	sf, _ := c.storefrontInfo(ctx, user, true)
 	return sf, ctx.Err()
 }

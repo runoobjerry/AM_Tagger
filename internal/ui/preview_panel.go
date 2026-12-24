@@ -9,6 +9,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"am-tagger/internal/applemusic"
 	"am-tagger/internal/config"
 	"am-tagger/internal/media"
 	"am-tagger/internal/ui/kit"
@@ -90,7 +91,17 @@ func (m *Model) preview() {
 						if slot.Track == nil {
 							return ""
 						}
-						text := slot.Track.Lyrics.Render(m.Format.Get(), m.Precision.Get())
+						lang := m.LyricsLocale.Get()
+						if lang == "" {
+							lang = m.Locale.Get()
+						}
+						text := slot.Track.Lyrics.Render(applemusic.LyricsRenderOptions{
+							Format:     m.Format.Get(),
+							Syllable:   m.LyricsSyllable.Get(),
+							Extra:      m.LyricsExtra.Get(),
+							Replace:    m.LyricsReplace.Get(),
+							TargetLang: lang,
+						})
 						if text == "" {
 							return m.tr("noLyrics")
 						}

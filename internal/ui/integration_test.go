@@ -56,8 +56,8 @@ func TestAlbumToDisk(t *testing.T) {
 			_, _ = fmt.Fprint(w, `{"data":[{"id":"sg","attributes":{"defaultLanguageTag":"en-GB","supportedLanguageTags":["en-GB","zh-Hans-CN"]}}]}`)
 		case "/v1/catalog/sg/albums/123":
 			_, _ = fmt.Fprint(w, `{"data":[{"id":"123","attributes":{"name":"专辑","artistName":"歌手","artwork":{"url":"https://art.invalid/{w}x{h}.jpg","width":1200,"height":900}},"relationships":{"tracks":{"data":[{"id":"1","type":"songs","attributes":{"name":"月光","artistName":"歌手","trackNumber":1,"discNumber":1}}]}}}]}`)
-		case "/v1/catalog/jp/albums/123":
-			_, _ = fmt.Fprint(w, `{"data":[{"relationships":{"tracks":{"data":[{"id":"1","relationships":{"lyrics":{"data":[{"attributes":{"ttml":"<tt><p begin='2.345'>月光</p></tt>"}}]}}}]}}}]}`)
+		case "/v1/catalog/jp/songs/1/syllable-lyrics":
+			_, _ = fmt.Fprint(w, `{"data":[{"attributes":{"ttmlLocalizations":"<tt xmlns:itunes='http://music.apple.com/lyric-ttml-internal' itunes:timing='Word'><head><metadata><iTunesMetadata xmlns='http://music.apple.com/lyric-ttml-internal'><translations><translation type='subtitle' xml:lang='zh-Hans'><text for='L1'>月光翻译</text></translation></translations></iTunesMetadata></metadata></head><body><div><p begin='2.345' end='3.000' itunes:key='L1'><span begin='2.345' end='2.600'>月</span><span begin='2.600' end='3.000'>光</span></p></div></body></tt>"}}]}`)
 		case "/640x480.jpg":
 			previewDownloads.Add(1)
 			_, _ = w.Write(previewCover.Bytes())
@@ -93,7 +93,6 @@ func TestAlbumToDisk(t *testing.T) {
 	settings.MediaUserToken = "fiction"
 	settings.Download = true
 	settings.Rename = true
-	settings.Precision = 3
 	q := make(chan func())
 	m := ui.New(settings, filepath.Join(root, "config.yaml"), "dev", applemusic.NewClient(root), func(fn func()) { q <- fn })
 	tt := native.NewTester(m.View, 1280, 800)
@@ -149,10 +148,13 @@ func TestAlbumToDisk(t *testing.T) {
 	if err != nil || !bytes.Equal(img, fullCover.Bytes()) {
 		t.Fatal("cover", err)
 	}
-	for name, want := range map[string]string{"Cover.jpg": fullCover.String(), "01 - 月光.lrc": "[00:02.345]月光"} {
+	for name, want := range map[string]string{
+		"Cover.jpg":   fullCover.String(),
+		"01 - 月光.lrc": "[00:02.345]<00:02.345>月<00:02.600>光<00:03.000>\n[00:02.345]月光翻译",
+	} {
 		b, err := os.ReadFile(filepath.Join(root, name))
 		if err != nil || string(b) != want {
-			t.Fatal(name, err)
+			t.Fatal(name, string(b), err)
 		}
 	}
 	if len(tt.Untracked())+len(tt.StaticEffects())+len(tt.OwnedWrites())+len(tt.StoreWrites()) != 0 {

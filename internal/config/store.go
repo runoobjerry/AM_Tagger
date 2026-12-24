@@ -43,24 +43,30 @@ var (
 
 type Settings struct {
 	Theme, Language, Region, Locale      string
-	Precision                            int
 	MediaUserToken                       string `yaml:"mediaUserToken"`
 	Rename, Download, Clear, SkipConfirm bool
 	Template, Format                     string
+	LyricsSyllable                       bool   `yaml:"lyricsSyllable"`
+	LyricsLocale                         string `yaml:"lyricsLocale"`
+	LyricsExtra                          string `yaml:"lyricsExtra"`
+	LyricsReplace                        bool   `yaml:"lyricsReplace"`
 	Fields, Columns                      map[string]bool
 }
 
 func Defaults() Settings {
 	s := Settings{
-		Theme:     "system",
-		Language:  "zh-CN",
-		Region:    "sg",
-		Locale:    "zh-Hans-CN",
-		Precision: 2,
-		Template:  "{track:02d} - {title}",
-		Format:    "lrc",
-		Fields:    map[string]bool{},
-		Columns:   map[string]bool{},
+		Theme:          "system",
+		Language:       "zh-CN",
+		Region:         "sg",
+		Locale:         "zh-Hans-CN",
+		Template:       "{track:02d} - {title}",
+		Format:         "lrc",
+		LyricsSyllable: true,
+		LyricsLocale:   "",
+		LyricsExtra:    "translation",
+		LyricsReplace:  true,
+		Fields:         map[string]bool{},
+		Columns:        map[string]bool{},
 	}
 	for _, k := range Fields {
 		s.Fields[k] = true
@@ -83,6 +89,9 @@ func Load(path string) (Settings, error) {
 	// YAML type errors may quote the credential value.
 	if yaml.Unmarshal(b, &s) != nil || s.Fields == nil || s.Columns == nil {
 		return Settings{}, errors.New("invalid configuration")
+	}
+	if s.Format == "txt" {
+		s.Format = "lrc"
 	}
 	return s, nil
 }

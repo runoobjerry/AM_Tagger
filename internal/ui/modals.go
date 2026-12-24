@@ -34,8 +34,9 @@ func (m *Model) modals() {
 		},
 		kit.ModalSpec{
 			Kind:    "lyrics",
+			Width:   640,
 			Padding: 20,
-			Gap:     16,
+			Gap:     24,
 			Body:    m.lyricsModal,
 		},
 		kit.ModalSpec{
@@ -117,18 +118,51 @@ func (m *Model) templateModal(closeDialog func()) {
 	})
 }
 
+var lyricsLocales = []string{"", "zh-Hans-CN", "zh-Hant-TW", "en-US", "ja-JP", "ko-KR", "fr-FR", "de-DE", "es-ES", "it-IT", "pt-BR"}
+
 func (m *Model) lyricsModal(closeDialog func()) {
 	kit.ModalHeader(lucide.ListMusic(), m.tr("lyricsSettings"), m.tr("close"), closeDialog, nil)
-	kit.FormRow(m.tr("lyricsFormat"), m.tr("lyricsFormatDesc"), func() {
-		kit.Select(m.Format, []string{"lrc", "ttml", "txt"}, m.tr).Style(s.Width(160)).OnChange(m.save)
-	})
-	kit.FormRow(m.tr("precision"), m.tr("precisionDesc"), func() {
-		kit.Select(m.Precision, []int{2, 3}, func(v int) string {
-			if v == 3 {
-				return "00:00.000"
-			}
-			return "00:00.00"
-		}).Style(s.Width(160)).OnChange(m.save)
+	ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(520), s.Gap(24)).Children(func() {
+		kit.FormSection(lucide.FileMusic(), m.tr("lyricsExportSection"), func() {
+			kit.FormRow(m.tr("lyricsFormat"), m.tr("lyricsFormatDesc"), func() {
+				kit.Select(m.Format, []string{"lrc", "ttml"}, m.tr).Style(s.Width(180)).OnChange(m.save)
+			})
+			kit.FormRow(m.tr("lyricsSync"), m.tr("lyricsSyncDesc"), func() {
+				kit.Segmented(m.LyricsSyllable, false, []bool{true, false}, func(v bool) string {
+					if v {
+						return m.tr("lyricsSyllable")
+					}
+					return m.tr("lyricsLine")
+				}).OnChange(m.save)
+			})
+		})
+		kit.FormSection(lucide.Languages(), m.tr("lyricsLocalizationSection"), func() {
+			kit.FormRow(m.tr("lyricsLocale"), m.tr("lyricsLocaleDesc"), func() {
+				kit.Select(m.LyricsLocale, lyricsLocales, func(v string) string {
+					if v == "" {
+						return m.tr("followLocale")
+					}
+					return v
+				}).Style(s.Width(180)).OnChange(m.save)
+			})
+			kit.FormRow(m.tr("lyricsExtra"), m.tr("lyricsExtraDesc"), func() {
+				kit.Select(m.LyricsExtra, []string{"none", "translation", "transliteration", "both"}, func(v string) string {
+					switch v {
+					case "translation":
+						return m.tr("lyricsExtraTranslation")
+					case "transliteration":
+						return m.tr("lyricsExtraTransliteration")
+					case "both":
+						return m.tr("lyricsExtraBoth")
+					default:
+						return m.tr("lyricsExtraNone")
+					}
+				}).Style(s.Width(180)).OnChange(m.save)
+			})
+			kit.FormRow(m.tr("lyricsReplace"), m.tr("lyricsReplaceDesc"), func() {
+				kit.Segmented(m.LyricsReplace, false, []bool{true, false}, m.toggleText).OnChange(m.save)
+			})
+		})
 	})
 }
 

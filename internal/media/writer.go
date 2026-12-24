@@ -58,12 +58,20 @@ func (b Batch) plan() []job {
 				continue
 			}
 		}
-		if b.Settings.Download && slot.Track.Lyrics.Text != "" {
+		if b.Settings.Download {
 			switch b.Settings.Format {
-			case "txt", "lrc", "ttml":
-				j.lyrics = strings.TrimSuffix(j.target, filepath.Ext(j.target)) + "." + b.Settings.Format
+			case "lrc":
+				if slot.Track.Lyrics.Text != "" {
+					j.lyrics = strings.TrimSuffix(j.target, filepath.Ext(j.target)) + ".lrc"
+				}
+			case "ttml":
+				if slot.Track.Lyrics.ValidTTML() {
+					j.lyrics = strings.TrimSuffix(j.target, filepath.Ext(j.target)) + ".ttml"
+				}
 			default:
-				j.err = ErrPath
+				if slot.Track.Lyrics.Text != "" {
+					j.err = ErrPath
+				}
 			}
 		}
 		for _, name := range []string{j.target, j.lyrics} {
@@ -215,7 +223,7 @@ func (b Batch) write(j job, covered map[string]bool) (bool, error) {
 		sidecars = append(sidecars, "Cover.jpg")
 	}
 	if j.lyrics != "" {
-		data := j.Track.Lyrics.Render(b.Settings.Format, b.Settings.Precision)
+		data := j.Track.Lyrics.Render(lyricsRenderOptions(b.Settings))
 		defer func() { _ = stage.Remove(j.lyrics) }()
 		if err = stage.WriteFile(j.lyrics, []byte(data), 0o644); err != nil {
 			return false, err

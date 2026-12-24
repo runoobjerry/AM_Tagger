@@ -174,12 +174,11 @@ func TestLyricistMapping(t *testing.T) {
 }
 
 func TestNamesAndLyrics(t *testing.T) {
-	for _, format := range []string{"lrc", "ttml", "txt"} {
+	for _, format := range []string{"lrc", "ttml"} {
 		b := sample(t, "song.m4a")
 		b.Settings.Download = true
 		b.Settings.Format = format
-		b.Settings.Precision = 3
-		b.Settings.Rename = format != "txt"
+		b.Settings.Rename = format == "lrc"
 		s := Match(b.Files, b.Album)[0]
 		s.Track.Title = "A:/?*"
 		n, err := Filename(b.Settings.Template, b.Album, s)
@@ -205,11 +204,54 @@ func TestNamesAndLyrics(t *testing.T) {
 		must(t, r.Items[0].Err)
 		data, err := os.ReadFile(p)
 		must(t, err)
-		if string(data) != s.Track.Lyrics.Render(format, 3) {
+		if string(data) != s.Track.Lyrics.Render(lyricsRenderOptions(b.Settings)) {
 			t.Fatal(string(data))
 		}
 		_, err = taglib.ReadTags(filepath.Join(s.File.Root, base+".m4a"))
 		must(t, err)
+	}
+}
+
+func TestLyricsSidecarValidationAndReplacement(t *testing.T) {
+	// Untimed TTML skips .ttml sidecar export while still embedding plain LYRICS tag.
+	b := sample(t, "plain.m4a")
+	plainLyrics, err := applemusic.ParseLyrics(`<tt xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="None"><body><div><p>纯文本歌词</p></div></body></tt>`)
+	must(t, err)
+	b.Album.Tracks[0].Lyrics = plainLyrics
+	b.Settings.Download = true
+	b.Settings.Format = "ttml"
+	r := b.Write(t.Context(), nil)
+	must(t, r.Items[0].Err)
+	if _, err := os.Stat(filepath.Join(b.Files[0].Root, "plain.ttml")); !os.IsNotExist(err) {
+		t.Fatalf("expected invalid .ttml sidecar to be skipped, stat err=%v", err)
+	}
+	tags, err := taglib.ReadTags(b.Files[0].Path)
+	must(t, err)
+	if !slices.Equal(tags["LYRICS"], []string{"纯文本歌词"}) {
+		t.Fatalf("expected embedded plain LYRICS, got %v", tags["LYRICS"])
+	}
+
+	// Replacement applies to embedded LYRICS while subtitle/transliteration stay external-only.
+	b2 := sample(t, "loc.m4a")
+	locLyrics, err := applemusic.ParseLyrics(`<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word"><head><metadata><iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal"><translations><translation type="subtitle" xml:lang="zh-Hans"><text for="L1">翻译行</text></translation><translation type="replacement" xml:lang="zh-Hans"><text for="L1">简体原文</text></translation></translations></iTunesMetadata></metadata></head><body><div><p begin="1.000" end="2.000" itunes:key="L1"><span begin="1.000" end="2.000">繁體原文</span></p></div></body></tt>`)
+	must(t, err)
+	b2.Album.Tracks[0].Lyrics = locLyrics
+	b2.Settings.Download = true
+	b2.Settings.Format = "lrc"
+	b2.Settings.LyricsExtra = "translation"
+	b2.Settings.LyricsReplace = true
+	b2.Settings.Locale = "zh-Hans-CN"
+	r2 := b2.Write(t.Context(), nil)
+	must(t, r2.Items[0].Err)
+	tags2, err := taglib.ReadTags(b2.Files[0].Path)
+	must(t, err)
+	if !slices.Equal(tags2["LYRICS"], []string{"简体原文"}) {
+		t.Fatalf("expected replaced embedded LYRICS without translation, got %v", tags2["LYRICS"])
+	}
+	lrcData, err := os.ReadFile(filepath.Join(b2.Files[0].Root, "loc.lrc"))
+	must(t, err)
+	if string(lrcData) != "[00:01.000]简体原文\n[00:01.000]翻译行" {
+		t.Fatalf("unexpected lrc sidecar: %q", string(lrcData))
 	}
 }
 

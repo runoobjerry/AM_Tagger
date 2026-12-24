@@ -29,10 +29,10 @@ func TestStore(t *testing.T) {
 	if got, err := Load(p); err != nil || !reflect.DeepEqual(s, got) {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(p, []byte("theme: dark\nfields:\n  title: false\n"), 0o600); err != nil {
+	if err = os.WriteFile(p, []byte("theme: dark\nformat: txt\nfields:\n  title: false\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := Load(p); err != nil || got.Theme != "dark" || got.Fields["title"] || !got.Fields["artist"] || got.Precision != 2 {
+	if got, err := Load(p); err != nil || got.Theme != "dark" || got.Format != "lrc" || got.Fields["title"] || !got.Fields["artist"] || !got.LyricsSyllable {
 		t.Fatal(err)
 	}
 }

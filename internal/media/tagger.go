@@ -97,7 +97,6 @@ func Values(a *applemusic.Album, t *applemusic.Track) map[string]string {
 		"upc":          a.UPC,
 		"label":        a.Label,
 		"copyright":    a.Copyright,
-		"lyrics":       t.Lyrics.Text,
 	}
 }
 
@@ -111,9 +110,28 @@ func names(s string) []string {
 	return values
 }
 
+func resolvedLyricsLang(s config.Settings) string {
+	if s.LyricsLocale != "" {
+		return s.LyricsLocale
+	}
+	return s.Locale
+}
+
+func lyricsRenderOptions(s config.Settings) applemusic.LyricsRenderOptions {
+	return applemusic.LyricsRenderOptions{
+		Format:     s.Format,
+		Syllable:   s.LyricsSyllable,
+		Extra:      s.LyricsExtra,
+		Replace:    s.LyricsReplace,
+		TargetLang: resolvedLyricsLang(s),
+	}
+}
+
 func tagsFor(a *applemusic.Album, t *applemusic.Track, s config.Settings) map[string][]string {
 	tags := map[string][]string{}
-	for field, value := range Values(a, t) {
+	values := Values(a, t)
+	values["lyrics"] = t.Lyrics.EmbeddedText(s.LyricsReplace, resolvedLyricsLang(s))
+	for field, value := range values {
 		if !s.Fields[field] || value == "" {
 			continue
 		}

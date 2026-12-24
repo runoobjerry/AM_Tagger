@@ -70,14 +70,18 @@ func TestSettings(t *testing.T) {
 	}
 	click("LRC (.lrc)")
 	click("TTML (.ttml)")
-	click("00:00.00")
-	click("00:00.000")
+	click("Line-by-line")
+	click("Follow metadata language")
+	click("ja-JP")
+	click("Translation")
+	click("Translation & transliteration")
+	click("Off")
 	if m.Notice.Peek() != nil {
 		t.Fatalf("unexpected toast on lyrics settings change: %+v", m.Notice.Peek())
 	}
 	got, err := config.Load(m.path)
-	if err != nil || got.Theme != "dark" || got.Language != "en-US" || got.Format != "ttml" || m.Format.Peek() != "ttml" || got.Precision != 3 || m.Precision.Peek() != 3 {
-		t.Fatal("settings mismatch", err)
+	if err != nil || got.Theme != "dark" || got.Language != "en-US" || got.Format != "ttml" || m.Format.Peek() != "ttml" || got.LyricsSyllable || m.LyricsSyllable.Peek() || got.LyricsLocale != "ja-JP" || m.LyricsLocale.Peek() != "ja-JP" || got.LyricsExtra != "both" || m.LyricsExtra.Peek() != "both" || got.LyricsReplace || m.LyricsReplace.Peek() {
+		t.Fatal("settings mismatch", got, err)
 	}
 	click(m.tr("close"))
 	click(m.tr("settings"))
