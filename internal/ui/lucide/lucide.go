@@ -19,12 +19,16 @@ var (
 )
 
 func load(name, shapes string) *ui.SVG {
+	return loadRaw(name, svgOpen+shapes+svgClose)
+}
+
+func loadRaw(name, raw string) *ui.SVG {
 	mu.Lock()
 	defer mu.Unlock()
 	if svg, ok := cache[name]; ok {
 		return svg
 	}
-	svg := ui.MustParseSVG([]byte(svgOpen + shapes + svgClose))
+	svg := ui.MustParseSVG([]byte(raw))
 	cache[name] = svg
 	return svg
 }
@@ -33,8 +37,9 @@ func CircleX() *ui.SVG {
 	return load("circle-x", `<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>`)
 }
 
+// Github returns the monochrome GitHub brand mark from lobehub/lobe-icons (packages/static-svg/icons/github.svg).
 func Github() *ui.SVG {
-	return load("github", `<path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/>`)
+	return loadRaw("github", `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd"><path d="M12 0c6.63 0 12 5.276 12 11.79-.001 5.067-3.29 9.567-8.175 11.187-.6.118-.825-.25-.825-.56 0-.398.015-1.665.015-3.242 0-1.105-.375-1.813-.81-2.181 2.67-.295 5.475-1.297 5.475-5.822 0-1.297-.465-2.344-1.23-3.169.12-.295.54-1.503-.12-3.125 0 0-1.005-.324-3.3 1.209a11.32 11.32 0 00-3-.398c-1.02 0-2.04.133-3 .398-2.295-1.518-3.3-1.209-3.3-1.209-.66 1.622-.24 2.83-.12 3.125-.765.825-1.23 1.887-1.23 3.169 0 4.51 2.79 5.527 5.46 5.822-.345.294-.66.81-.765 1.577-.69.31-2.415.81-3.495-.973-.225-.354-.9-1.223-1.845-1.209-1.005.015-.405.56.015.781.51.28 1.095 1.327 1.23 1.666.24.663 1.02 1.93 4.035 1.385 0 .988.015 1.916.015 2.196 0 .31-.225.664-.825.56C3.303 21.374-.003 16.867 0 11.791 0 5.276 5.37 0 12 0z"/></svg>`)
 }
 
 func Trash2() *ui.SVG {

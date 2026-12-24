@@ -56,9 +56,9 @@ func (m *Model) modals() {
 }
 
 func (m *Model) fieldsModal(closeDialog func()) {
-	kit.ModalHeader(lucide.Tags(), m.tr("fields"), m.tr("close"), closeDialog, func() {
+	kit.ModalHeader(lucide.Tags(), m.tr("fields.title"), m.tr("common.close"), closeDialog, func() {
 		for _, option := range []string{"all", "none"} {
-			kit.SecondaryButton(m.tr(option), func() {
+			kit.SecondaryButton(m.tr("common."+option), func() {
 				for _, v := range m.Fields {
 					v.Set(option == "all")
 				}
@@ -69,9 +69,9 @@ func (m *Model) fieldsModal(closeDialog func()) {
 	for pair := range 8 {
 		ui.Row().Style(kit.Row, s.Width(s.Fill)).Children(func() {
 			for _, k := range config.Fields[pair*2 : pair*2+2] {
-				label := m.tr(k)
+				label := m.tr("field." + k)
 				if k == "track" || k == "disc" {
-					label += " / " + m.tr(k+"_total")
+					label += " / " + m.tr("field."+k+"_total")
 				}
 				kit.Checkbox(m.Fields[k], label).Style(kit.Grow, s.Basis(0)).OnChange(m.save)
 			}
@@ -79,20 +79,20 @@ func (m *Model) fieldsModal(closeDialog func()) {
 	}
 	ui.Divider().Style(s.Background(kit.BorderSubtle))
 	ui.Row().Style(kit.Row, s.Width(s.Fill), s.Padding(10), s.Radius(9), s.Background(kit.FillTertiary), s.When(m.Clear, s.Background(kit.Tint))).Children(func() {
-		kit.Checkbox(m.Clear, m.tr("clear")).OnChange(m.save)
+		kit.Checkbox(m.Clear, m.tr("fields.clear")).OnChange(m.save)
 		ui.Show(m.Clear, func() { ui.Icon(lucide.TriangleAlert()).Style(s.Size(16), kit.ToneDanger) })
 	})
 }
 
 func (m *Model) templateModal(closeDialog func()) {
-	kit.ModalHeader(lucide.FilePenLine(), m.tr("template"), m.tr("close"), closeDialog, nil)
+	kit.ModalHeader(lucide.FilePenLine(), m.tr("template.title"), m.tr("common.close"), closeDialog, nil)
 	preset := ui.NewSignal(m.Template.Peek())
-	ui.Text(m.tr("preset")).Style(kit.TextCaption, kit.ToneSecondary)
+	ui.Text(m.tr("template.preset")).Style(kit.TextCaption, kit.ToneSecondary)
 	// Scope the font to both the trigger and its popup.
 	kit.WithMonospace(func() {
 		kit.Select(preset, media.Presets, nil).Style(s.Width(s.Fill)).OnChange(func() { m.Template.Set(preset.Peek()); m.save() })
 	})
-	ui.Text(m.tr("format")).Style(kit.TextCaption, kit.ToneSecondary)
+	ui.Text(m.tr("template.format")).Style(kit.TextCaption, kit.ToneSecondary)
 	kit.Input(m.Template, kit.InputProps{
 		Monospace: true,
 		OnChange:  m.save,
@@ -110,7 +110,7 @@ func (m *Model) templateModal(closeDialog func()) {
 		if file := m.Filename(true); file != "" {
 			return file
 		}
-		return m.tr("waiting")
+		return m.tr("preview.waiting")
 	}
 	ui.Row().Style(kit.Row, s.Width(s.Fill), s.Padding(12), s.Radius(10), s.Background(kit.Tint)).Children(func() {
 		ui.Icon(lucide.FileMusic()).Style(s.Size(17), kit.ToneAccent)
@@ -121,71 +121,64 @@ func (m *Model) templateModal(closeDialog func()) {
 var lyricsLocales = []string{"", "zh-Hans-CN", "zh-Hant-TW", "en-US", "ja-JP", "ko-KR", "fr-FR", "de-DE", "es-ES", "it-IT", "pt-BR"}
 
 func (m *Model) lyricsModal(closeDialog func()) {
-	kit.ModalHeader(lucide.ListMusic(), m.tr("lyricsSettings"), m.tr("close"), closeDialog, nil)
+	kit.ModalHeader(lucide.ListMusic(), m.tr("lyrics.title"), m.tr("common.close"), closeDialog, nil)
 	ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(520), s.Gap(24)).Children(func() {
-		kit.FormSection(lucide.FileMusic(), m.tr("lyricsExportSection"), func() {
-			kit.FormRow(m.tr("lyricsFormat"), m.tr("lyricsFormatDesc"), func() {
-				kit.Select(m.Format, []string{"lrc", "ttml", "both"}, m.tr).Style(s.Width(180)).OnChange(m.save)
+		kit.FormSection(lucide.FileMusic(), m.tr("lyrics.exportSection"), func() {
+			kit.FormRow(m.tr("lyrics.format"), m.tr("lyrics.formatDesc"), func() {
+				kit.Select(m.Format, []string{"lrc", "ttml", "both"}, func(v string) string {
+					return m.tr("lyrics.format." + v)
+				}).Style(s.Width(180)).OnChange(m.save)
 			})
-			kit.FormRow(m.tr("lyricsSync"), m.tr("lyricsSyncDesc"), func() {
+			kit.FormRow(m.tr("lyrics.sync"), m.tr("lyrics.syncDesc"), func() {
 				kit.Segmented(m.LyricsSyllable, false, []bool{true, false}, func(v bool) string {
 					if v {
-						return m.tr("lyricsSyllable")
+						return m.tr("lyrics.sync.syllable")
 					}
-					return m.tr("lyricsLine")
+					return m.tr("lyrics.sync.line")
 				}).OnChange(m.save)
 			})
 		})
-		kit.FormSection(lucide.Languages(), m.tr("lyricsLocalizationSection"), func() {
-			kit.FormRow(m.tr("lyricsLocale"), m.tr("lyricsLocaleDesc"), func() {
+		kit.FormSection(lucide.Languages(), m.tr("lyrics.localizationSection"), func() {
+			kit.FormRow(m.tr("lyrics.locale"), m.tr("lyrics.localeDesc"), func() {
 				kit.Select(m.LyricsLocale, lyricsLocales, func(v string) string {
 					if v == "" {
-						return m.tr("followLocale")
+						return m.tr("lyrics.locale.follow")
 					}
 					return v
 				}).Style(s.Width(180)).OnChange(m.save)
 			})
-			kit.FormRow(m.tr("lyricsExtra"), m.tr("lyricsExtraDesc"), func() {
+			kit.FormRow(m.tr("lyrics.extra"), m.tr("lyrics.extraDesc"), func() {
 				kit.Select(m.LyricsExtra, []string{"none", "translation", "transliteration", "both"}, func(v string) string {
-					switch v {
-					case "translation":
-						return m.tr("lyricsExtraTranslation")
-					case "transliteration":
-						return m.tr("lyricsExtraTransliteration")
-					case "both":
-						return m.tr("lyricsExtraBoth")
-					default:
-						return m.tr("lyricsExtraNone")
-					}
+					return m.tr("lyrics.extra." + v)
 				}).Style(s.Width(180)).OnChange(m.save)
 			})
-			kit.FormRow(m.tr("lyricsReplace"), m.tr("lyricsReplaceDesc"), func() {
-				kit.Switch(m.LyricsReplace, m.tr("lyricsReplace")).OnChange(m.save)
+			kit.FormRow(m.tr("lyrics.replace"), m.tr("lyrics.replaceDesc"), func() {
+				kit.Switch(m.LyricsReplace, m.tr("lyrics.replace")).OnChange(m.save)
 			})
 		})
 	})
 }
 
 func (m *Model) confirmModal(closeDialog func()) {
-	kit.SectionTitle(lucide.Save(), func() string { return fmt.Sprintf("%s (%d)", m.tr("confirm"), m.Count()) })
+	kit.SectionTitle(lucide.Save(), func() string { return fmt.Sprintf("%s (%d)", m.tr("write.confirmTitle"), m.Count()) })
 	rename := m.toggleText(false)
 	if m.Rename.Peek() {
 		rename = m.Template.Peek()
 	}
 	lyrics := m.toggleText(false)
 	if m.Download.Peek() {
-		lyrics = m.tr(m.Format.Peek())
+		lyrics = m.tr("lyrics.format." + m.Format.Peek())
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Padding(14), s.Gap(12), s.Radius(10), s.Background(kit.FillTertiary)).Children(func() {
 		summary := func(key, value string) {
 			ui.Row().Style(kit.Row, s.Width(s.Fill)).Children(func() {
 				ui.Text(m.tr(key)).Style(kit.TextCaption, kit.ToneSecondary)
-				ui.Text(value).Style(kit.Grow, s.TextAlign(s.End), kit.TextEllipsis, s.When(key == "rename" && m.Rename.Peek(), kit.TextCode), s.When(key == "clear" && m.Clear.Peek(), kit.ToneDanger)).Tooltip(value)
+				ui.Text(value).Style(kit.Grow, s.TextAlign(s.End), kit.TextEllipsis, s.When(key == "toolbar.rename" && m.Rename.Peek(), kit.TextCode), s.When(key == "fields.clear" && m.Clear.Peek(), kit.ToneDanger)).Tooltip(value)
 			})
 		}
-		summary("rename", rename)
-		summary("download", lyrics)
-		summary("clear", m.toggleText(m.Clear.Peek()))
+		summary("toolbar.rename", rename)
+		summary("toolbar.download", lyrics)
+		summary("fields.clear", m.toggleText(m.Clear.Peek()))
 	})
 	if issues := m.batch().Preflight(); len(issues) > 0 {
 		ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(120), kit.ToneDanger, s.Gap(6)).Children(func() {
@@ -196,22 +189,22 @@ func (m *Model) confirmModal(closeDialog func()) {
 	}
 	skip := ui.NewSignal(false)
 	ui.Row().Style(kit.Row, s.Width(s.Fill)).Children(func() {
-		kit.Checkbox(skip, m.tr("skip"))
+		kit.Checkbox(skip, m.tr("write.skip"))
 		ui.Box().Style(kit.Grow)
-		kit.SecondaryButton(m.tr("cancel"), closeDialog)
-		kit.PrimaryButton(m.tr("confirm"), func() { m.Confirm(skip.Peek()) })
+		kit.SecondaryButton(m.tr("common.cancel"), closeDialog)
+		kit.PrimaryButton(m.tr("write.confirm"), func() { m.Confirm(skip.Peek()) })
 	})
 }
 
 func (m *Model) writeModal(closeDialog func()) {
 	ui.Show(m.Writing, func() {
-		kit.SectionTitle(lucide.Save(), m.tr("writing"))
+		kit.SectionTitle(lucide.Save(), m.tr("write.writing"))
 		ui.ProgressBar(func() float64 { p := m.Progress.Get(); return float64(p.Done) / float64(max(p.Total, 1)) }).Style(s.Width(s.Fill), s.Height(4), s.Radius(2), s.Background(kit.FillTertiary))
 		ui.Text(func() string {
 			p := m.Progress.Get()
 			return fmt.Sprintf("%d / %d   %s → %s", p.Done, p.Total, filepath.Base(p.Source), p.Target)
 		}).Style(s.Width(s.Fill))
-		kit.SecondaryButton(m.tr("cancel"), m.Cancel)
+		kit.SecondaryButton(m.tr("common.cancel"), m.Cancel)
 	}, func() {
 		r := m.Report.Peek()
 		if r == nil || r.Failed == 0 {
@@ -219,9 +212,9 @@ func (m *Model) writeModal(closeDialog func()) {
 		}
 		ui.Row().Style(kit.Row, s.Width(s.Fill)).Children(func() {
 			ui.Icon(lucide.CircleX()).Style(s.Size(18), kit.ToneDanger)
-			ui.Text(m.tr("writeErrorTitle")).Style(kit.TextSubtitle)
+			ui.Text(m.tr("write.errorTitle")).Style(kit.TextSubtitle)
 		})
-		ui.Text(m.tr("writeErrorDesc")).Style(kit.TextBody, kit.TonePrimary, s.Width(s.Fill))
+		ui.Text(m.tr("write.errorDesc")).Style(kit.TextBody, kit.TonePrimary, s.Width(s.Fill))
 		ui.ScrollView().Style(s.Overflow(s.ScrollBoth), s.Width(s.Fill), s.MaxHeight(240), s.Padding(12), s.Gap(8), s.Radius(10), s.Background(kit.FillTertiary), s.BorderWidth(1), s.BorderColor(kit.BorderSubtle)).Children(func() {
 			for _, item := range r.Items {
 				if item.Err == nil {
@@ -229,7 +222,7 @@ func (m *Model) writeModal(closeDialog func()) {
 				}
 				detail := m.tr(reason(item.Err))
 				if item.Published {
-					detail = m.tr("published") + " " + item.Target + " · " + detail
+					detail = m.tr("write.published") + " " + item.Target + " · " + detail
 				}
 				ui.Row().Style(kit.Row, s.Gap(6), s.NoShrink(true)).Tooltip(item.Source).Children(func() {
 					ui.Icon(lucide.CircleX()).Style(s.Size(15), s.NoShrink(true), kit.ToneDanger)
@@ -238,7 +231,7 @@ func (m *Model) writeModal(closeDialog func()) {
 				})
 			}
 		})
-		kit.PrimaryButton(m.tr("close"), closeDialog).Style(s.AlignSelf(s.End))
+		kit.PrimaryButton(m.tr("common.close"), closeDialog).Style(s.AlignSelf(s.End))
 	})
 }
 
@@ -246,48 +239,48 @@ func (m *Model) coverModal(closeDialog func()) {
 	if img := m.Cover.Peek(); img != nil {
 		ui.Image(img).Style(s.Size(500), s.Radius(kit.RadiusLG))
 	}
-	kit.PrimaryButton(m.tr("close"), closeDialog).Style(s.AlignSelf(s.End))
+	kit.PrimaryButton(m.tr("common.close"), closeDialog).Style(s.AlignSelf(s.End))
 }
 
 func reason(err error) string {
 	switch {
 	case errors.Is(err, media.ErrTemplate):
-		return "invalidTemplate"
+		return "error.invalidTemplate"
 	case errors.Is(err, media.ErrPath):
-		return "unsafe"
+		return "error.unsafe"
 	case errors.Is(err, media.ErrConflict), errors.Is(err, os.ErrExist):
-		return "conflict"
+		return "error.conflict"
 	case errors.Is(err, media.ErrChanged):
-		return "changed"
+		return "error.changed"
 	case errors.Is(err, os.ErrNotExist):
-		return "missing"
+		return "error.missing"
 	case errors.Is(err, os.ErrPermission):
-		return "permission"
+		return "error.permission"
 	default:
-		return "io"
+		return "error.io"
 	}
 }
 
 func placeholderHint(v string) string {
 	switch v {
 	case "{title}":
-		return "phTitle"
+		return "template.ph.title"
 	case "{artist}":
-		return "phArtist"
+		return "template.ph.artist"
 	case "{album}":
-		return "phAlbum"
+		return "template.ph.album"
 	case "{album_artist}":
-		return "phAlbumArtist"
+		return "template.ph.album_artist"
 	case "{track}":
-		return "phTrack"
+		return "template.ph.track"
 	case "{track:02d}":
-		return "phTrack02d"
+		return "template.ph.track_02d"
 	case "{track_total}":
-		return "phTrackTotal"
+		return "template.ph.track_total"
 	case "{disc}":
-		return "phDisc"
+		return "template.ph.disc"
 	case "{disc_total}":
-		return "phDiscTotal"
+		return "template.ph.disc_total"
 	default:
 		return ""
 	}

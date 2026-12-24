@@ -15,10 +15,10 @@ func TestAlbumLinkSubmit(t *testing.T) {
 	m.fetch = func(_ context.Context, req applemusic.Request) (*applemusic.Album, error) {
 		return &applemusic.Album{ID: "123", Name: req.URL}, nil
 	}
-	if _, ok := tt.Find(m.tr("needAlbum")); !ok {
+	if _, ok := tt.Find(m.tr("preview.needAlbum")); !ok {
 		t.Fatal("missing album hint")
 	}
-	if err := tt.Focus(m.tr("url")); err != nil {
+	if err := tt.Focus(m.tr("toolbar.url")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type(url)
@@ -30,7 +30,7 @@ func TestAlbumLinkSubmit(t *testing.T) {
 	if a := m.Album.Peek(); a == nil || a.Name != url {
 		t.Fatal("submitted link mismatch")
 	}
-	if _, ok := tt.Find(m.tr("needFiles")); !ok {
+	if _, ok := tt.Find(m.tr("preview.needFiles")); !ok {
 		t.Fatal("missing import hint")
 	}
 }
@@ -46,21 +46,21 @@ func TestWorkspaceControls(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	click(m.tr("all"))
+	click(m.tr("common.all"))
 	if m.Count() != 3 {
 		t.Fatal("mixed checkbox did not select all")
 	}
-	click(m.tr("all"))
+	click(m.tr("common.all"))
 	if m.Count() != 0 {
 		t.Fatal("select all did not clear")
 	}
-	click(m.tr("editFields"))
+	click(m.tr("toolbar.editFields"))
 	if m.Dialog.Peek() != "fields" {
 		t.Fatal("editFields button did not open fields dialog when count is 0")
 	}
 	m.Dialog.Set("")
 	tt.Frame()
-	click(m.tr("rename"))
+	click(m.tr("toolbar.rename"))
 	if !m.Rename.Peek() {
 		t.Fatal("rename not toggled")
 	}
@@ -84,7 +84,7 @@ func TestClearFilesButton(t *testing.T) {
 	m.Sort("filename")
 	m.Sort("filename")
 	tt.Frame()
-	if err := tt.Click(m.tr("clearFiles")); err != nil {
+	if err := tt.Click(m.tr("files.clear")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -94,7 +94,7 @@ func TestClearFilesButton(t *testing.T) {
 	if m.Album.Peek() == nil {
 		t.Fatal("clearing files dropped fetched album")
 	}
-	if _, ok := tt.Find(m.tr("empty")); !ok {
+	if _, ok := tt.Find(m.tr("files.empty")); !ok {
 		t.Fatal("missing empty state after clearing files")
 	}
 }

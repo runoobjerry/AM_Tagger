@@ -18,9 +18,9 @@ import (
 
 func (m *Model) toggleText(value bool) string {
 	if value {
-		return m.tr("on")
+		return m.tr("common.on")
 	}
-	return m.tr("off")
+	return m.tr("common.off")
 }
 
 type previewMode uint8
@@ -52,34 +52,34 @@ func (m *Model) preview() {
 
 	ui.Column().Style(kit.Card, s.Width(340), s.NoShrink(true), s.Height(s.Fill)).Children(func() {
 		ui.Row().Style(kit.Row, s.Width(s.Fill)).Children(func() {
-			ui.Text(m.tr("preview")).Style(kit.Grow, kit.TextEllipsis, kit.TextTitle)
-			kit.IconButton(m.tr("close"), lucide.X(), func() { m.Preview.Set(false) })
+			ui.Text(m.tr("preview.title")).Style(kit.Grow, kit.TextEllipsis, kit.TextTitle)
+			kit.IconButton(m.tr("common.close"), lucide.X(), func() { m.Preview.Set(false) })
 		})
 		name := func() string { return m.Filename(false) }
 		ui.Show(func() bool { return name() != "" }, func() {
 			ui.Row().Style(kit.Row, s.Width(s.Fill), s.Background(kit.FillTertiary), s.Padding(10), s.Radius(kit.Radius)).Children(func() {
-				ui.Text(m.tr("filename")).Style(s.Width(88), kit.TextCaption, kit.ToneSecondary)
+				ui.Text(m.tr("field.filename")).Style(s.Width(88), kit.TextCaption, kit.ToneSecondary)
 				ui.Text(name).Style(kit.Grow, kit.TextEllipsis).Tooltip(name)
 			})
 		})
 		kit.Segmented(tab, true, []int{0, 1}, func(v int) string {
 			if v == 1 {
-				return m.tr("lyricPreview")
+				return m.tr("preview.lyrics")
 			}
-			return m.tr("metadata")
+			return m.tr("preview.metadata")
 		})
 		ui.DynamicOn(mode, func(pm previewMode) {
 			if pm == previewEmpty {
 				kit.Empty(lucide.Disc3(), "", func() string {
 					slot := current.Get()
-					key := "waiting"
+					key := "preview.waiting"
 					switch {
 					case m.Album.Get() == nil:
-						key = "needAlbum"
+						key = "preview.needAlbum"
 					case len(m.Files.Get()) == 0:
-						key = "needFiles"
+						key = "preview.needFiles"
 					case slot.File.Path != "":
-						key = "unmatched"
+						key = "preview.unmatched"
 					}
 					return m.tr(key)
 				})
@@ -88,7 +88,9 @@ func (m *Model) preview() {
 			ui.ScrollView().Style(kit.Grow, s.Width(s.Fill), s.Gap(6)).Children(func() {
 				if pm == previewLyrics {
 					ui.Show(func() bool { return m.Format.Get() == "both" }, func() {
-						kit.Segmented(previewFmt, true, []string{"lrc", "ttml"}, m.tr)
+						kit.Segmented(previewFmt, true, []string{"lrc", "ttml"}, func(v string) string {
+							return m.tr("lyrics.format." + v)
+						})
 					})
 					ui.Text(func() string {
 						slot := current.Get()
@@ -111,7 +113,7 @@ func (m *Model) preview() {
 							TargetLang: lang,
 						})
 						if text == "" {
-							return m.tr("noLyrics")
+							return m.tr("preview.noLyrics")
 						}
 						return text
 					}).Style(s.Width(s.Fill), s.LineHeight(1.65), s.Padding(12), s.Background(kit.FillTertiary), s.Radius(10))
@@ -143,8 +145,8 @@ func (m *Model) preview() {
 					})
 				}
 
-				ui.Text(m.tr("general")).Style(kit.TextCaption, kit.TextStrong, kit.ToneSecondary, s.PaddingY(4))
-				entry(m.tr("cover"), func() string {
+				ui.Text(m.tr("preview.general")).Style(kit.TextCaption, kit.TextStrong, kit.ToneSecondary, s.PaddingY(4))
+				entry(m.tr("field.cover"), func() string {
 					a := m.Album.Get()
 					if a != nil && a.Artwork.Width > 0 && a.Artwork.Height > 0 {
 						return fmt.Sprintf("%d × %d", a.Artwork.Width, a.Artwork.Height)
@@ -162,7 +164,7 @@ func (m *Model) preview() {
 					fieldVal := ui.NewMemo(func() string {
 						return values.Get()[key]
 					})
-					entry(m.tr(key), fieldVal.Get, key, nil)
+					entry(m.tr("field."+key), fieldVal.Get, key, nil)
 				}
 
 				creditsMap := ui.NewMemoFunc(func() map[string]string {
@@ -185,7 +187,7 @@ func (m *Model) preview() {
 				}, slices.Equal)
 
 				ui.Show(func() bool { return len(creditKeys.Get()) > 0 }, func() {
-					ui.Text(m.tr("credits")).Style(kit.TextCaption, kit.TextStrong, kit.ToneSecondary, s.Padding(10, 0, 4, 0))
+					ui.Text(m.tr("field.credits")).Style(kit.TextCaption, kit.TextStrong, kit.ToneSecondary, s.Padding(10, 0, 4, 0))
 				})
 				ui.For(creditKeys, func(k string) string { return k }, func(roleKey string) {
 					val := ui.NewMemo(func() string {

@@ -21,7 +21,7 @@ func (m *Model) pick(dir bool) {
 	}
 	paths, err := mygo.Dialog.Open(opts)
 	if err != nil {
-		m.Notice.Set(&Toast{Key: "scanError"})
+		m.Notice.Set(&Toast{Key: "toast.scanError"})
 		return
 	}
 	m.Import(paths)
@@ -30,7 +30,7 @@ func (m *Model) pick(dir bool) {
 func (m *Model) table() {
 	ui.Column().Style(kit.Card, kit.Grow, s.Height(s.Fill)).Children(func() {
 		ui.Row().Style(kit.Row, s.Width(s.Fill)).Children(func() {
-			ui.Text(m.tr("files")).Style(kit.TextTitle)
+			ui.Text(m.tr("files.title")).Style(kit.TextTitle)
 			ui.Text(func() string {
 				n := 0
 				for _, f := range m.Files.Get() {
@@ -38,24 +38,24 @@ func (m *Model) table() {
 						n++
 					}
 				}
-				return fmt.Sprintf("%s %d / %d", m.tr("selected"), n, len(m.Files.Get()))
+				return fmt.Sprintf("%s %d / %d", m.tr("files.selected"), n, len(m.Files.Get()))
 			}).Style(kit.TextCaption, kit.ToneSecondary, kit.Grow)
 			kit.ButtonGroup(false,
-				kit.GroupItem(m.tr("chooseFiles"), lucide.Files(), func() { m.pick(false) }).Disabled(m.Importing.Get),
-				kit.GroupItem(m.tr("chooseFolder"), lucide.FolderOpen(), func() { m.pick(true) }).Disabled(m.Importing.Get),
+				kit.GroupItem(m.tr("files.importFiles"), lucide.Files(), func() { m.pick(false) }).Disabled(m.Importing.Get),
+				kit.GroupItem(m.tr("files.importFolder"), lucide.FolderOpen(), func() { m.pick(true) }).Disabled(m.Importing.Get),
 			)
-			kit.IconButton(m.tr("clearFiles"), lucide.Trash2(), m.ClearFiles).Disabled(func() bool {
+			kit.IconButton(m.tr("files.clear"), lucide.Trash2(), m.ClearFiles).Disabled(func() bool {
 				return len(m.Files.Get()) == 0 || m.Importing.Get() || m.Writing.Get()
 			})
 			kit.Popover(func(open func()) ui.Element {
-				return kit.IconButton(m.tr("columns"), lucide.Columns3(), open)
+				return kit.IconButton(m.tr("files.columns"), lucide.Columns3(), open)
 			}, func() {
 				for _, k := range config.Columns {
-					kit.Checkbox(m.Columns[k], m.tr(k)).OnChange(m.save)
+					kit.Checkbox(m.Columns[k], m.tr("field."+k)).OnChange(m.save)
 				}
 			})
 			ui.Show(func() bool { return !m.Preview.Get() }, func() {
-				kit.IconButton(m.tr("open"), lucide.PanelRightOpen(), func() { m.Preview.Set(true) })
+				kit.IconButton(m.tr("files.openPreview"), lucide.PanelRightOpen(), func() { m.Preview.Set(true) })
 			})
 		})
 		ui.Column().Style(kit.Grow, s.Width(s.Fill), s.MinHeight(0), s.Radius(kit.Radius), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip)).Children(func() {
@@ -64,7 +64,7 @@ func (m *Model) table() {
 			})
 			ui.Show(func() bool { return len(m.Files.Get()) == 0 }, func() {
 				ui.Column().Style(s.Position(s.Absolute), s.Top(42), s.Left(0), s.Right(0), s.Bottom(0)).Children(func() {
-					kit.Empty(lucide.ListMusic(), m.tr("empty"), m.tr("dropHint"))
+					kit.Empty(lucide.ListMusic(), m.tr("files.empty"), m.tr("files.dropHint"))
 				})
 			})
 		})
@@ -166,19 +166,19 @@ func (m *Model) rows() {
 	).Children(func() {
 		ui.Row().Style(trackLine, s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
 			ui.Box().Style(s.Width(32))
-			kit.TriCheckbox(all, m.tr("all")).Disabled(func() bool { return len(paths.Get()) == 0 }).Style(s.Width(26)).OnChange(func() {
+			kit.TriCheckbox(all, m.tr("common.all")).Disabled(func() bool { return len(paths.Get()) == 0 }).Style(s.Width(26)).OnChange(func() {
 				m.Check(-1, all.Peek() == ui.CheckOn)
 			})
-			ui.Text(m.tr("index")).Style(kit.TextCaption, kit.ToneSecondary, s.Width(46))
+			ui.Text(m.tr("files.index")).Style(kit.TextCaption, kit.ToneSecondary, s.Width(46))
 			for _, k := range config.Columns {
 				ui.Show(m.Columns[k], func() {
 					active := func() bool { return m.SortKey.Get() == k }
-					ui.ButtonBase().Label(m.tr(k)).Style(columnCellStyle(k), s.Height(s.Fill), s.Cursor(s.CursorPointer),
+					ui.ButtonBase().Label(m.tr("field."+k)).Style(columnCellStyle(k), s.Height(s.Fill), s.Cursor(s.CursorPointer),
 						s.Justify(s.Start), s.Gap(5), kit.TextCaption, kit.TextStrong, kit.ToneSecondary,
 						s.Hover(kit.TonePrimary), kit.ButtonMotion,
 						s.When(active, kit.ToneAccent, s.Hover(kit.ToneAccent)),
 					).OnClick(func() { m.Sort(k) }).Children(func() {
-						ui.Text(m.tr(k))
+						ui.Text(m.tr("field." + k))
 						ui.Show(active, func() {
 							ui.Icon(func() *ui.SVG {
 								if m.Desc.Get() {
@@ -236,7 +236,7 @@ func (m *Model) rows() {
 				).OnClick(func() { m.Selected.Set(path) }).
 					OnDrop(func(from string, _ ui.Point) { m.MovePath(from, path) }).
 					Children(func() {
-						ui.Icon(lucide.GripVertical()).Style(s.Size(14), s.MarginX(9), kit.ToneSecondary).Tooltip(m.tr("move")).Drag(path)
+						ui.Icon(lucide.GripVertical()).Style(s.Size(14), s.MarginX(9), kit.ToneSecondary).Tooltip(m.tr("files.move")).Drag(path)
 						kit.Checkbox(check, "").Label(filename).Style(s.Width(26)).OnChange(func() { m.CheckPath(path, check.Peek()) })
 						ui.Text(rowNum).Style(s.Width(46), kit.TextCaption, kit.ToneSecondary)
 						for _, k := range config.Columns {

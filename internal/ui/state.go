@@ -133,7 +133,7 @@ func (m *Model) snapshot() config.Settings {
 
 func (m *Model) save() {
 	if m.path != "" && config.Save(m.path, m.snapshot()) != nil {
-		m.Notice.Set(&Toast{Key: "saveError"})
+		m.Notice.Set(&Toast{Key: "toast.saveError"})
 	}
 }
 
@@ -147,7 +147,7 @@ func (m *Model) Import(paths []string) {
 		m.update(func() {
 			m.Importing.Set(false)
 			if err != nil {
-				m.Notice.Set(&Toast{Key: "scanError"})
+				m.Notice.Set(&Toast{Key: "toast.scanError"})
 			}
 			all := slices.Clone(m.Files.Peek())
 			seen := map[string]int{}
@@ -268,7 +268,7 @@ func (m *Model) Filename(force bool) string {
 	if (force || m.Rename.Get()) && slot.Track != nil {
 		name, err := media.Filename(m.Template.Get(), m.Album.Get(), slot)
 		if err != nil {
-			return m.tr("invalidTemplate")
+			return m.tr("error.invalidTemplate")
 		}
 		return name
 	}
@@ -326,30 +326,30 @@ func (m *Model) Fetch() {
 		m.update(func() {
 			m.Fetching.Set(false)
 			if err != nil {
-				key := "requestError"
+				key := "toast.requestError"
 				if errors.Is(err, applemusic.ErrLink) {
-					key = "linkError"
+					key = "toast.linkError"
 				} else if errors.Is(err, applemusic.ErrAuth) {
-					key = "authError"
+					key = "toast.authError"
 				}
 				m.Notice.Set(&Toast{Key: key})
 				return
 			}
 			m.Album.Set(a)
 			m.Cover.Set(img)
-			key := "fetched"
+			key := "toast.fetched"
 			if r.Lyrics {
 				if a.LyricsUnavailable {
-					key = "lyricsError"
+					key = "toast.lyricsError"
 				} else {
-					key = "fetchedWithLyrics"
+					key = "toast.fetchedWithLyrics"
 				}
 			}
 			if a.CreditsUnavailable {
-				key = "creditsError"
+				key = "toast.creditsError"
 			}
 			if coverErr != nil {
-				key = "coverError"
+				key = "toast.coverError"
 			}
 			m.Notice.Set(&Toast{Key: key, Detail: strings.Join([]string{a.ID, a.Name, a.Artist}, " · ")})
 		})
@@ -429,9 +429,9 @@ func (m *Model) Confirm(skip bool) {
 			m.Writing.Set(false)
 			if r.Failed == 0 {
 				m.Dialog.Set("")
-				key := "writeDone"
+				key := "toast.writeDone"
 				if r.Skipped > 0 {
-					key = "writeDoneSkipped"
+					key = "toast.writeDoneSkipped"
 				}
 				m.Notice.Set(&Toast{
 					Key: key,

@@ -46,7 +46,7 @@ func TestSettings(t *testing.T) {
 	if m.Storefront.Peek() != "!" || m.Notice.Peek() != nil {
 		t.Fatal("validate error state mismatch")
 	}
-	if _, ok := tt.Find(m.tr("validateError")); !ok {
+	if _, ok := tt.Find(m.tr("settings.validateError")); !ok {
 		t.Fatal("missing inline validate error text")
 	}
 	for token, region := range map[string]string{"fiction": "sg", "bad": ""} {
@@ -60,11 +60,11 @@ func TestSettings(t *testing.T) {
 			t.Fatal("persistence", err)
 		}
 	}
-	click(m.tr("close"))
+	click(m.tr("common.close"))
 	if m.Dialog.Peek() != "" || m.Storefront.Peek() != "-" {
 		t.Fatal("settings dialog did not close or reset token hint")
 	}
-	click(m.tr("lyricsSettings"))
+	click(m.tr("toolbar.lyricsSettings"))
 	if m.Dialog.Peek() != "lyrics" {
 		t.Fatal("lyrics settings dialog did not open")
 	}
@@ -75,7 +75,7 @@ func TestSettings(t *testing.T) {
 	click("ja-JP")
 	click("Translation")
 	click("Translation & transliteration")
-	click(m.tr("lyricsReplace"))
+	click(m.tr("lyrics.replace"))
 	if m.Notice.Peek() != nil {
 		t.Fatalf("unexpected toast on lyrics settings change: %+v", m.Notice.Peek())
 	}
@@ -83,9 +83,9 @@ func TestSettings(t *testing.T) {
 	if err != nil || got.Theme != "dark" || got.Language != "en-US" || got.Format != "both" || m.Format.Peek() != "both" || got.LyricsSyllable || m.LyricsSyllable.Peek() || got.LyricsLocale != "ja-JP" || m.LyricsLocale.Peek() != "ja-JP" || got.LyricsExtra != "both" || m.LyricsExtra.Peek() != "both" || got.LyricsReplace || m.LyricsReplace.Peek() {
 		t.Fatal("settings mismatch", got, err)
 	}
-	click(m.tr("close"))
-	click(m.tr("settings"))
-	if _, ok := tt.Find(m.tr("tokenHint")); !ok {
+	click(m.tr("common.close"))
+	click(m.tr("toolbar.settings"))
+	if _, ok := tt.Find(m.tr("settings.tokenHint")); !ok {
 		t.Fatal("default token hint not restored after reopening")
 	}
 }

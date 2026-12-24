@@ -102,46 +102,46 @@ func (m *Model) workspace() {
 			kit.Input(m.URL, kit.InputProps{
 				Large:       true,
 				Prefix:      lucide.Link2(),
-				Placeholder: m.tr("url"),
-				Label:       m.tr("url"),
+				Placeholder: m.tr("toolbar.url"),
+				Label:       m.tr("toolbar.url"),
 				Disabled:    m.Fetching.Get,
 				OnChange:    m.release,
 				OnSubmit:    m.Fetch,
 			}).Style(kit.Grow, s.Basis(0))
-			kit.LoadingButton(m.tr("fetch"), m.tr("fetching"), lucide.CloudDownload(), m.Fetching.Get, m.Fetch).
+			kit.LoadingButton(m.tr("toolbar.fetch"), m.tr("toolbar.fetching"), lucide.CloudDownload(), m.Fetching.Get, m.Fetch).
 				Style(kit.LargeButton).
 				Disabled(func() bool { return m.Fetching.Get() || m.Checking.Get() })
-			writeLabel := func() string { return fmt.Sprintf("%s (%d)", m.tr("write"), m.Count()) }
+			writeLabel := func() string { return fmt.Sprintf("%s (%d)", m.tr("toolbar.write"), m.Count()) }
 			writeDisabled := func() bool { return m.Count() == 0 || m.Importing.Get() || m.Fetching.Get() || m.Checking.Get() }
 			kit.ButtonGroup(true,
 				kit.GroupItem(writeLabel, lucide.Save(), m.RequestWrite).Disabled(writeDisabled),
-				kit.GroupIcon(m.tr("editFields"), lucide.Tags(), func() { m.Dialog.Set("fields") }),
+				kit.GroupIcon(m.tr("toolbar.editFields"), lucide.Tags(), func() { m.Dialog.Set("fields") }),
 			)
 		})
 		ui.Row().Style(kit.Row, s.Gap(12), s.Width(s.Fill)).Children(func() {
 			ui.Row().Style(kit.Row, s.Gap(6)).Children(func() {
-				ui.Text(m.tr("region")).Style(kit.TextCaption, kit.ToneSecondary)
+				ui.Text(m.tr("toolbar.region")).Style(kit.TextCaption, kit.ToneSecondary)
 				kit.Select(m.Region, []string{"sg", "us", "cn", "hk", "tw", "jp", "kr", "gb", "ca", "au", "de", "fr", "it", "es", "in", "br", "mx", "nz", "my", "th", "id", "ph", "vn"}, strings.ToUpper).Style(s.MinWidth(74)).Disabled(m.Fetching).OnChange(m.regionChanged)
 			})
 			ui.Row().Style(kit.Row, s.Gap(6)).Children(func() {
-				ui.Text(m.tr("locale")).Style(kit.TextCaption, kit.ToneSecondary)
+				ui.Text(m.tr("toolbar.locale")).Style(kit.TextCaption, kit.ToneSecondary)
 				kit.Select(m.Locale, []string{"zh-Hans-CN", "zh-Hant-TW", "en-US", "ja-JP", "ko-KR", "fr-FR", "de-DE", "es-ES", "it-IT", "pt-BR"}, nil).Style(s.MinWidth(124)).Disabled(m.Fetching).OnChange(m.regionChanged)
 			})
 			kit.Separator()
 			ui.Row().Style(kit.Row, s.Gap(2)).Children(func() {
-				kit.Checkbox(m.Rename, m.tr("rename")).OnChange(m.save)
-				kit.IconButton(m.tr("template"), lucide.Settings2(), func() { m.Dialog.Set("template") })
+				kit.Checkbox(m.Rename, m.tr("toolbar.rename")).OnChange(m.save)
+				kit.IconButton(m.tr("toolbar.template"), lucide.SlidersHorizontal(), func() { m.Dialog.Set("template") })
 			})
 			kit.Separator()
 			ui.Row().Style(kit.Row, s.Gap(2)).Children(func() {
 				ui.Row().Style(kit.Row, s.Gap(6)).Children(func() {
-					kit.Checkbox(m.Download, m.tr("download")).OnChange(m.save)
-					ui.Icon(lucide.Info()).Style(s.Size(15), kit.ToneTertiary, s.NoShrink(true)).Tooltip(m.tr("downloadTokenHint"))
+					kit.Checkbox(m.Download, m.tr("toolbar.download")).OnChange(m.save)
+					ui.Icon(lucide.Info()).Style(s.Size(15), kit.ToneTertiary, s.NoShrink(true)).Tooltip(m.tr("toolbar.downloadTokenHint"))
 				})
-				kit.IconButton(m.tr("lyricsSettings"), lucide.Settings2(), func() { m.Dialog.Set("lyrics") })
+				kit.IconButton(m.tr("toolbar.lyricsSettings"), lucide.SlidersHorizontal(), func() { m.Dialog.Set("lyrics") })
 			})
 			ui.Box().Style(kit.Grow)
-			kit.IconButton(m.tr("settings"), lucide.Settings(), func() { m.Dialog.Set("settings") })
+			kit.IconButton(m.tr("toolbar.settings"), lucide.Settings(), func() { m.Dialog.Set("settings") })
 		})
 	})
 	ui.Row().Style(kit.Grow, s.Width(s.Fill), s.Gap(12)).Children(func() {
@@ -156,7 +156,7 @@ func (m *Model) feedback(ctx *ui.Context) {
 	ctx.SetTooltipStyle(kit.TooltipStyle)
 	toasts := kit.MountToastHost(ctx, func() string {
 		_ = m.Language.Get()
-		return m.tr("close")
+		return m.tr("common.close")
 	})
 	ui.Watch(m.Notice.Get, func(n, _ *Toast) {
 		if n != nil {

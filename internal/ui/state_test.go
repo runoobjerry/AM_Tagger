@@ -80,7 +80,7 @@ func TestWorkspace(t *testing.T) {
 	}
 	m.Preview.Set(false)
 	tt.Frame()
-	if _, ok := tt.Find(m.tr("open")); !ok {
+	if _, ok := tt.Find(m.tr("files.openPreview")); !ok {
 		t.Fatal("no preview control")
 	}
 	m.Preview.Set(true)
@@ -96,7 +96,7 @@ func TestEditLinkDropsAlbum(t *testing.T) {
 	m, tt, step := mounted(t)
 	tracks(t, m, step)
 	tt.Frame()
-	if err := tt.Click(m.tr("url")); err != nil {
+	if err := tt.Click(m.tr("toolbar.url")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("https://music.apple.com/us/album/2")
@@ -112,11 +112,11 @@ func TestFetch(t *testing.T) {
 		key      string
 		download bool
 	}{
-		{"fetched", false},
-		{"fetchedWithLyrics", true},
-		{"lyricsError", true},
-		{"creditsError", false},
-		{"linkError", false},
+		{"toast.fetched", false},
+		{"toast.fetchedWithLyrics", true},
+		{"toast.lyricsError", true},
+		{"toast.creditsError", false},
+		{"toast.linkError", false},
 	} {
 		calls := 0
 		m.Download.Set(tc.download)
@@ -125,14 +125,14 @@ func TestFetch(t *testing.T) {
 			if r.Lyrics != tc.download {
 				t.Errorf("%s: got Lyrics=%v, want %v", tc.key, r.Lyrics, tc.download)
 			}
-			if tc.key == "linkError" {
+			if tc.key == "toast.linkError" {
 				return nil, applemusic.ErrLink
 			}
 			a := &applemusic.Album{ID: "123", Name: "Test", Artist: "Singer"}
-			if tc.key == "lyricsError" {
+			if tc.key == "toast.lyricsError" {
 				a.LyricsUnavailable = true
 			}
-			if tc.key == "creditsError" {
+			if tc.key == "toast.creditsError" {
 				a.CreditsUnavailable = true
 			}
 			return a, nil
@@ -140,15 +140,15 @@ func TestFetch(t *testing.T) {
 		m.Fetch()
 		m.Fetch()
 		tt.Frame()
-		if _, ok := tt.Find(m.tr("fetching")); !ok || !m.Fetching.Peek() {
+		if _, ok := tt.Find(m.tr("toolbar.fetching")); !ok || !m.Fetching.Peek() {
 			t.Fatal("fetching")
 		}
 		step()
 		n := m.Notice.Peek()
-		if n.Key != tc.key || calls != 1 || m.Fetching.Peek() || tc.key != "linkError" && n.Detail != "123 · Test · Singer" {
+		if n.Key != tc.key || calls != 1 || m.Fetching.Peek() || tc.key != "toast.linkError" && n.Detail != "123 · Test · Singer" {
 			t.Fatal(n)
 		}
-		if _, ok := tt.Find(m.tr("fetching")); ok {
+		if _, ok := tt.Find(m.tr("toolbar.fetching")); ok {
 			t.Fatal("still loading")
 		}
 	}
@@ -184,10 +184,10 @@ func TestWrite(t *testing.T) {
 		t.Fatalf("expected dialog closed on error-free write, got %q", m.Dialog.Peek())
 	}
 	n := m.Notice.Peek()
-	if n == nil || n.Key != "writeDoneSkipped" {
-		t.Fatalf("expected writeDoneSkipped toast, got %+v", n)
+	if n == nil || n.Key != "toast.writeDoneSkipped" {
+		t.Fatalf("expected toast.writeDoneSkipped toast, got %+v", n)
 	}
-	if _, ok := tt.Find(m.trf("writeDoneSkipped", n.Args)); !ok {
+	if _, ok := tt.Find(m.trf("toast.writeDoneSkipped", n.Args)); !ok {
 		t.Fatal("missing writeDoneSkipped toast text")
 	}
 	m.Album.Set(&applemusic.Album{Tracks: []applemusic.Track{{Title: "A"}, {Title: "B"}, {Title: "C"}}})
@@ -205,10 +205,10 @@ func TestWrite(t *testing.T) {
 		t.Fatalf("expected dialog closed on all-success write, got %q", m.Dialog.Peek())
 	}
 	n = m.Notice.Peek()
-	if n == nil || n.Key != "writeDone" {
-		t.Fatalf("expected writeDone toast, got %+v", n)
+	if n == nil || n.Key != "toast.writeDone" {
+		t.Fatalf("expected toast.writeDone toast, got %+v", n)
 	}
-	if _, ok := tt.Find(m.trf("writeDone", n.Args)); !ok {
+	if _, ok := tt.Find(m.trf("toast.writeDone", n.Args)); !ok {
 		t.Fatal("missing writeDone toast text")
 	}
 	removed := filepath.Base(m.Files.Peek()[2].Path)
@@ -227,16 +227,16 @@ func TestWrite(t *testing.T) {
 	if m.Dialog.Peek() != "write" {
 		t.Fatalf("expected error modal to stay open, got %q", m.Dialog.Peek())
 	}
-	if _, ok := tt.Find(m.tr("writeErrorTitle")); !ok {
+	if _, ok := tt.Find(m.tr("write.errorTitle")); !ok {
 		t.Fatal("no error modal title")
 	}
-	if _, ok := tt.Find(m.tr("writeErrorDesc")); !ok {
+	if _, ok := tt.Find(m.tr("write.errorDesc")); !ok {
 		t.Fatal("no error modal description")
 	}
 	if _, ok := tt.Find("[" + removed + "]"); !ok {
 		t.Fatal("missing failed filename in error modal")
 	}
-	if _, ok := tt.Find(m.tr("missing")); !ok {
+	if _, ok := tt.Find(m.tr("error.missing")); !ok {
 		t.Fatal("missing failure reason in error modal")
 	}
 	if _, ok := tt.Find("[" + kept + "]"); ok {
