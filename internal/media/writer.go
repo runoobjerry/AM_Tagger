@@ -20,6 +20,10 @@ type Batch struct {
 	Cover    []byte
 }
 
+func (b Batch) NeedsCover() bool {
+	return b.Settings.Fields["cover"] && len(b.Cover) == 0 && b.Album != nil && b.Album.Artwork.URL != ""
+}
+
 type Result struct {
 	Source, Target, Status string
 	Published              bool
@@ -111,7 +115,7 @@ func (b Batch) plan() []job {
 			seen[key] = i
 		}
 		if j.err == nil {
-			j.err = j.check(b.Settings.Fields["cover"] && (len(b.Cover) > 0 || (b.Album != nil && b.Album.Artwork.URL != "")))
+			j.err = j.check((b.Settings.Fields["cover"] && len(b.Cover) > 0) || b.NeedsCover())
 		}
 	}
 	return jobs

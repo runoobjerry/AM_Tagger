@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -272,5 +273,79 @@ func TestMatchLocal(t *testing.T) {
 	step()
 	if n := m.Notice.Peek(); n == nil || n.Key != "toast.matchError" {
 		t.Fatalf("expected toast.matchError, got %+v", n)
+	}
+}
+
+func TestWriteCoverDownloadBlocksWrite(t *testing.T) {
+	m, tt, step := mounted(t)
+	tracks(t, m, step)
+	album := &applemusic.Album{
+		ID:      "100",
+		Name:    "Album",
+		Artwork: applemusic.Artwork{URL: "https://example.invalid/{w}x{h}.{f}", Width: 1000, Height: 1000},
+		Tracks:  []applemusic.Track{{Title: "A"}, {Title: "B"}, {Title: "C"}},
+	}
+	m.Album.Set(album)
+	firstPath := m.Files.Peek()[0].Path
+	before, err := os.ReadFile(firstPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m.cover = func(_ context.Context, _ applemusic.Artwork, maxSide int) ([]byte, error) {
+		if maxSide != 0 {
+			t.Errorf("expected full-size cover request (maxSide=0), got %d", maxSide)
+		}
+		return nil, applemusic.ErrCover
+	}
+	m.Confirm(false)
+	for m.Writing.Peek() {
+		step()
+	}
+	if m.Dialog.Peek() != "" {
+		t.Fatalf("expected write dialog closed on cover failure, got %q", m.Dialog.Peek())
+	}
+	if m.Report.Peek() != nil {
+		t.Fatalf("expected nil report when write is blocked, got %+v", m.Report.Peek())
+	}
+	if m.Album.Peek() != album {
+		t.Fatal("expected album preview preserved for retry after cover failure")
+	}
+	n := m.Notice.Peek()
+	if n == nil || n.Key != "toast.writeCoverError" {
+		t.Fatalf("expected toast.writeCoverError, got %+v", n)
+	}
+	if _, ok := tt.Find(m.tr("toast.writeCoverError")); !ok {
+		t.Fatal("missing writeCoverError toast text")
+	}
+	after, err := os.ReadFile(firstPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("audio file was modified despite cover download failure")
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(firstPath), "Cover.jpg")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected Cover.jpg created: %v", err)
+	}
+
+	m.Notice.Set(nil)
+	started := make(chan struct{})
+	m.cover = func(ctx context.Context, _ applemusic.Artwork, _ int) ([]byte, error) {
+		close(started)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	m.Confirm(false)
+	<-started
+	m.Cancel()
+	for m.Writing.Peek() {
+		step()
+	}
+	if m.Dialog.Peek() != "" || m.Report.Peek() != nil {
+		t.Fatalf("expected clean abort on cancel: dialog=%q report=%+v", m.Dialog.Peek(), m.Report.Peek())
+	}
+	if m.Notice.Peek() != nil {
+		t.Fatalf("unexpected toast on user cancel: %+v", m.Notice.Peek())
 	}
 }

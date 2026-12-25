@@ -18,8 +18,8 @@ flowchart LR
   UI --> Cfg
   Media --> TagLib["taglib (WASM)"]
   Media --> FS["本地音频目录 (os.Root)"]
-  Media --> CDN["Apple 封面 CDN"]
   AM --> AppleAPI["Apple Music / iTunes API"]
+  AM --> CDN["Apple 封面 CDN"]
   AM --> Cfg
   Cfg --> YAML["config.yaml / public.yaml"]
 ```
@@ -32,8 +32,8 @@ flowchart LR
 | --- | --- | --- |
 | 启动装配 | [`cmd/am-tagger/main.go`](../cmd/am-tagger/main.go) | 初始化日志、加载配置、显式装配 `applemusic.Client` 与 MyGo 窗口，并在写入期间拦截窗口关闭转为取消 |
 | 原生工作台 | [`internal/ui/state.go`](../internal/ui/state.go)、[`workspace.go`](../internal/ui/workspace.go) | 管理响应式信号状态、文件队列交互、槽位派生预览与后台任务编排（内部源码地图见 [UI 设计与交互指南](UI_DESIGN.md)） |
-| 媒体处理 | [`internal/media/scanner.go`](../internal/media/scanner.go)、[`writer.go`](../internal/media/writer.go) | 扫描与排序音频、与曲目逐槽位配对、校验路径安全、渲染文件名与标签映射、下载封面并执行隔离写入与发布 |
-| Apple Music 客户端 | [`internal/applemusic/auth.go`](../internal/applemusic/auth.go)、[`client.go`](../internal/applemusic/client.go)、[`match.go`](../internal/applemusic/match.go)、[`lyrics.go`](../internal/applemusic/lyrics.go) | 抓取与刷新公开 JWT、校验订阅归属区、解析专辑链接与本地反查、并发拉取多区域目录与制作人员、批量拉取并转换歌词 |
+| 媒体处理 | [`internal/media/scanner.go`](../internal/media/scanner.go)、[`writer.go`](../internal/media/writer.go) | 扫描与排序音频、与曲目逐槽位配对、校验路径安全、渲染文件名与标签映射并执行隔离写入与发布 |
+| Apple Music 客户端 | [`internal/applemusic/auth.go`](../internal/applemusic/auth.go)、[`client.go`](../internal/applemusic/client.go)、[`cover.go`](../internal/applemusic/cover.go)、[`match.go`](../internal/applemusic/match.go)、[`lyrics.go`](../internal/applemusic/lyrics.go) | 抓取与刷新公开 JWT、校验订阅归属区、解析专辑链接与本地反查、并发拉取多区域目录与制作人员、下载专辑封面并批量拉取与转换歌词 |
 | 配置与目录 | [`internal/config/store.go`](../internal/config/store.go) | 定位跨平台数据目录（支持 `AM_TAGGER_HOME` 隔离），原子读写 `config.yaml` 与缓存 YAML |
 
 ### 依赖约束
@@ -77,7 +77,7 @@ flowchart TB
 - **鉴权与失败降级**：公开 JWT 从 Apple Music 网页脚本提取并缓存；订阅令牌（`mediaUserToken`）仅用于解析订阅归属区与拉取歌词。订阅令牌缺失、归属区校验失败或歌词请求异常时仅标记歌词不可用，英文目录拉取失败时仅省略制作人员，均不阻断基础元数据与封面预览。
 - **缓存分离与代次围栏**：元数据缓存与歌词缓存按独立键维护，同一专辑补拉歌词或切换歌词语言、时间轴模式时复用元数据缓存；降级结果不写入对应缓存。新请求推进单调递增的 `generation`，防止迟到响应覆盖新结果。
 - **本地反查与槽位配对**：本地匹配按 `ITUNESALBUMID` → `UPC` → 歌手与专辑名搜索的顺序严格互斥执行，不跨级回退；通过 UPC 命中的目录直接进入后续合并流程。`media.Match` 跳过音乐视频后按文件列表顺序配对，排序或拖拽会改变配对关系，取消勾选仅保留原槽位而不顺延后续曲目。
-- **预览与写入共用规则**：预览与写入共用 `media.Values`、`media.Filename` 与 `Lyrics.Render`。预览阶段仅加载缩略封面（同一专辑切换歌词选项时复用），确认写入且勾选封面时才下载原图并在批内复用。
+- **预览与写入共用规则**：预览与写入共用 `media.Values`、`media.Filename` 与 `Lyrics.Render`。预览阶段仅加载缩略封面（同一专辑切换歌词选项时复用），确认写入且勾选封面时才下载原图并在批内复用；原图下载失败时中止本次写入，不改写本地文件。
 
 ## 写入管道与故障处理
 

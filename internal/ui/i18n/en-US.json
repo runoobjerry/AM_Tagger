@@ -144,6 +144,7 @@
   "toast.scanError": "Some files could not be read. Check format and permissions.",
   "toast.writeDone": "Write complete: {success} succeeded",
   "toast.writeDoneSkipped": "Write complete: {success} succeeded, {skipped} skipped",
+  "toast.writeCoverError": "Artwork download failed; write aborted.",
 
   "error.invalidTemplate": "Check template placeholders.",
   "error.conflict": "Duplicate or existing target",

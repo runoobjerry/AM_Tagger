@@ -25,6 +25,7 @@ const (
 	website   = "https://music.apple.com"
 	api       = "https://amp-api.music.apple.com"
 	searchAPI = "https://itunes.apple.com"
+	userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15"
 )
 
 var (
@@ -91,7 +92,7 @@ func (c *Client) do(ctx context.Context, address, bearer, user string) (*http.Re
 		return nil, ErrRequest
 	}
 	req.Header.Set("Origin", website)
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15")
+	req.Header.Set("User-Agent", userAgent)
 	if bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+bearer)
 	}

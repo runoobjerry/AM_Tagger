@@ -27,6 +27,7 @@ type Model struct {
 	update                                func(func())
 	fetch                                 func(context.Context, applemusic.Request) (*applemusic.Album, error)
 	match                                 func(context.Context, applemusic.Request, applemusic.MatchQuery) (*applemusic.Album, error)
+	cover                                 func(context.Context, applemusic.Artwork, int) ([]byte, error)
 	validate                              func(context.Context, string) (string, error)
 	clearCache                            func()
 	path                                  string
@@ -58,6 +59,7 @@ func New(s config.Settings, path, version string, c *applemusic.Client, update f
 		update:         update,
 		fetch:          c.Fetch,
 		match:          c.Match,
+		cover:          c.DownloadCover,
 		validate:       c.Validate,
 		clearCache:     c.ClearCache,
 		path:           path,
@@ -354,7 +356,7 @@ func (m *Model) runFetch(wantLyrics, fillURL bool, load func(context.Context) (*
 			img = thumbnail
 		} else if err == nil {
 			thumbnail = nil
-			data, err := media.DownloadCoverSized(ctx, a.Artwork, 640)
+			data, err := m.cover(ctx, a.Artwork, 640)
 			coverErr = err
 			if len(data) > 0 {
 				img, coverErr = ui.DecodeBitmapScaled(data, 640)
@@ -437,10 +439,20 @@ func (m *Model) Confirm(skip bool) {
 	m.Dialog.Set("write")
 	go func() {
 		defer cancel()
-		if b.Settings.Fields["cover"] && len(b.Cover) == 0 && b.Album != nil && b.Album.Artwork.URL != "" {
-			if cover, err := media.DownloadCover(ctx, b.Album.Artwork); err == nil {
-				b.Cover = cover
+		if b.NeedsCover() {
+			cover, err := m.cover(ctx, b.Album.Artwork, 0)
+			if err != nil {
+				m.update(func() {
+					m.cancel = nil
+					m.Writing.Set(false)
+					m.Dialog.Set("")
+					if !errors.Is(err, context.Canceled) {
+						m.Notice.Set(&Toast{Key: "toast.writeCoverError"})
+					}
+				})
+				return
 			}
+			b.Cover = cover
 		}
 		r := b.Write(ctx, func(p media.Progress) { m.update(func() { m.Progress.Set(p) }) })
 		b.Cover = nil

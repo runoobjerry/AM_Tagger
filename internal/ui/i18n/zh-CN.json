@@ -144,6 +144,7 @@
   "toast.scanError": "部分文件读取失败，请检查格式和权限",
   "toast.writeDone": "写入完成：成功 {success} 项",
   "toast.writeDoneSkipped": "写入完成：成功 {success} 项，跳过 {skipped} 项",
+  "toast.writeCoverError": "封面下载失败，已中止写入",
 
   "error.invalidTemplate": "格式无效，请检查占位符",
   "error.conflict": "目标已存在或重名",

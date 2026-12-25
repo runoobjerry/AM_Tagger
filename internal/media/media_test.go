@@ -6,8 +6,6 @@ import (
 	"errors"
 	"image"
 	"image/jpeg"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -92,18 +90,10 @@ func TestScanMatchSort(t *testing.T) {
 func TestRoundTrip(t *testing.T) {
 	b := sample(t, "sample.m4a")
 	p := b.Files[0].Path
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/3x2.jpg" {
-			t.Error(r.URL)
-		}
-		if err := jpeg.Encode(w, image.NewRGBA(image.Rect(0, 0, 3, 2)), nil); err != nil {
-			t.Error(err)
-		}
-	}))
-	defer server.Close()
+	var coverBuf bytes.Buffer
+	must(t, jpeg.Encode(&coverBuf, image.NewRGBA(image.Rect(0, 0, 3, 2)), nil))
+	b.Cover = coverBuf.Bytes()
 	var err error
-	b.Cover, err = DownloadCover(t.Context(), applemusic.Artwork{URL: server.URL + "/{w}x{h}.{f}", Width: 3, Height: 2})
-	must(t, err)
 	run := func() {
 		r := b.Write(t.Context(), nil)
 		must(t, r.Items[0].Err)
@@ -448,35 +438,6 @@ func TestOnlyClear(t *testing.T) {
 	must(t, err)
 	if len(tags) != 0 {
 		t.Fatal(tags)
-	}
-}
-
-func TestDownloadCoverSized(t *testing.T) {
-	var paths []string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		paths = append(paths, r.URL.Path)
-		if err := jpeg.Encode(w, image.NewRGBA(image.Rect(0, 0, 2, 2)), nil); err != nil {
-			t.Error(err)
-		}
-	}))
-	defer server.Close()
-	tpl := server.URL + "/{w}x{h}.{f}"
-	for _, tc := range []struct {
-		w, h, maxSide int
-		want          string
-	}{
-		{3000, 3000, 640, "/640x640.jpg"},
-		{3000, 2000, 640, "/640x426.jpg"},
-		{2000, 3000, 640, "/426x640.jpg"},
-		{400, 300, 640, "/400x300.jpg"},
-		{3000, 2000, 0, "/3000x2000.jpg"},
-	} {
-		if _, err := DownloadCoverSized(t.Context(), applemusic.Artwork{URL: tpl, Width: tc.w, Height: tc.h}, tc.maxSide); err != nil {
-			t.Fatal(err)
-		}
-		if got := paths[len(paths)-1]; got != tc.want {
-			t.Fatalf("got %s, want %s", got, tc.want)
-		}
 	}
 }
 
