@@ -9,8 +9,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -46,8 +44,6 @@ const (
 	lyricsHintPlainOnly
 )
 
-var errNoLyrics = errors.New("no lyrics")
-
 type Artwork struct {
 	URL           string
 	Width, Height int
@@ -66,6 +62,7 @@ type Track struct {
 	Video                                          bool
 	Credits                                        map[string][]string
 	Lyrics                                         Lyrics
+	altTitle                                       string
 	lyricsHint                                     lyricsHint
 }
 
@@ -180,14 +177,20 @@ func (c *Client) lookupCache(mk metaKey, lk lyricsKey, wantLyrics bool) (*Album,
 	return base, trackLyrics, gen
 }
 
+func (c *Client) storeLyrics(lk lyricsKey, lang string, gen uint64, lyrics map[string]Lyrics) {
+	storeKey := lk
+	storeKey.Lang = lang
+	c.mu.Lock()
+	if gen == c.generation {
+		c.lastLyrics = &lyricsEntry{storeKey, c.now().Add(10 * time.Minute), lyrics}
+	}
+	c.mu.Unlock()
+}
+
 func (c *Client) fetchMissing(ctx context.Context, r Request, mk metaKey, lk lyricsKey, cachedBase *Album, needMeta, needLyrics bool, gen uint64) (*Album, map[string]Lyrics, error) {
 	if !needMeta && needLyrics && len(lyricsTargets(cachedBase.Tracks)) == 0 {
 		empty := map[string]Lyrics{}
-		c.mu.Lock()
-		if gen == c.generation {
-			c.lastLyrics = &lyricsEntry{lk, c.now().Add(10 * time.Minute), empty}
-		}
-		c.mu.Unlock()
+		c.storeLyrics(lk, lk.Lang, gen, empty)
 		return cachedBase, empty, nil
 	}
 	if _, err := c.public(ctx); err != nil {
@@ -256,15 +259,9 @@ func (c *Client) fetchMissing(ctx context.Context, r Request, mk metaKey, lk lyr
 		if lang == "" {
 			lang = subLang
 		}
-		if fetched, ok := c.fetchAlbumLyrics(ctx, lk.User, subSF, lang, lk.Syllable, base.Tracks); ok {
+		if fetched, ok := c.fetchAlbumLyrics(ctx, lk.User, subSF, lang, lk.Syllable, lk.ID, base); ok {
 			trackLyrics = fetched
-			storeKey := lk
-			storeKey.Lang = lang
-			c.mu.Lock()
-			if gen == c.generation {
-				c.lastLyrics = &lyricsEntry{storeKey, c.now().Add(10 * time.Minute), trackLyrics}
-			}
-			c.mu.Unlock()
+			c.storeLyrics(lk, lang, gen, trackLyrics)
 		}
 	}
 	return base, trackLyrics, nil
@@ -278,7 +275,10 @@ type collection struct {
 type resource struct {
 	ID, Type   string
 	Attributes struct {
-		Name, ArtistName, ReleaseDate, RecordLabel, Copyright, UPC, ComposerName, ISRC string
+		Name, ArtistName, ReleaseDate, RecordLabel, Copyright, UPC, ComposerName, ISRC, ContentRating string
+		TTMLLocalizations                                                              string `json:"ttmlLocalizations"`
+		TTML                                                                           string `json:"ttml"`
+		Text                                                                           string `json:"text"`
 		GenreNames, RoleNames                                                          []string
 		Artwork                                                                        Artwork
 		TrackNumber, DiscNumber                                                        int
@@ -303,18 +303,85 @@ func (c *Client) catalog(ctx context.Context, sf, locale, id string) (resource, 
 	}
 	q.Set("include[songs]", "credits")
 	address := c.api + "/v1/catalog/" + sf + "/albums/" + id + "?" + q.Encode()
+	return c.fetchAlbumPages(ctx, "", address, q, 0, c.apiDecode)
+}
+
+func (c *Client) decodeWithRetry(ctx context.Context, address, user string, dst any) error {
+	var err error
+	for attempt := range 3 {
+		if attempt > 0 {
+			delay := c.retryBase << (attempt - 1)
+			if delay > 0 {
+				timer := time.NewTimer(delay)
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+					return ctx.Err()
+				case <-timer.C:
+				}
+			}
+		}
+		err = c.apiDecode(ctx, address, user, dst)
+		if err == nil || !isRetryableLyricsError(err) || ctx.Err() != nil {
+			break
+		}
+	}
+	return err
+}
+
+func nonVideoResourceCount(tracks []resource) int {
+	n := 0
+	for _, tr := range tracks {
+		if tr.Type != "music-videos" {
+			n++
+		}
+	}
+	return n
+}
+
+func pickAlbum(items []resource, wantTracks int) resource {
+	if len(items) == 1 {
+		return items[0]
+	}
+	var tier []resource
+	if wantTracks > 0 {
+		for _, item := range items {
+			if nonVideoResourceCount(item.Relationships["tracks"].Data) == wantTracks {
+				tier = append(tier, item)
+			}
+		}
+	}
+	if len(tier) == 0 {
+		for _, item := range items {
+			if len(item.Relationships["tracks"].Data) > 0 {
+				tier = append(tier, item)
+			}
+		}
+	}
+	if len(tier) == 0 {
+		return items[0]
+	}
+	for _, item := range tier {
+		if strings.EqualFold(item.Attributes.ContentRating, "explicit") {
+			return item
+		}
+	}
+	return tier[0]
+}
+
+func (c *Client) fetchAlbumPages(ctx context.Context, user, address string, q url.Values, wantTracks int, decode func(context.Context, string, string, any) error) (resource, error) {
 	var album resource
 	var tracks collection
 	for page := 0; ; page++ {
 		var res collection
-		if err := c.apiDecode(ctx, address, "", &res); err != nil {
+		if err := decode(ctx, address, user, &res); err != nil {
 			return resource{}, err
 		}
 		if len(res.Data) == 0 {
-			return resource{}, ErrRequest
+			return resource{}, statusError(http.StatusNotFound)
 		}
 		if page == 0 {
-			album = res.Data[0]
+			album = pickAlbum(res.Data, wantTracks)
 			tracks = album.Relationships["tracks"]
 		} else {
 			tracks.Data = append(tracks.Data, res.Data...)
@@ -332,7 +399,10 @@ func (c *Client) catalog(ctx context.Context, sf, locale, id string) (resource, 
 		address = c.api + next.EscapedPath() + "?" + params.Encode()
 	}
 	if len(tracks.Data) == 0 {
-		return resource{}, ErrRequest
+		return resource{}, statusError(http.StatusNotFound)
+	}
+	if album.Relationships == nil {
+		album.Relationships = map[string]collection{}
 	}
 	album.Relationships["tracks"] = tracks
 	return album, nil
@@ -442,6 +512,7 @@ func mergeAlbum(local, en resource) *Album {
 			Disc:       max(1, b.DiscNumber),
 			Number:     b.TrackNumber,
 			Credits:    map[string][]string{},
+			altTitle:   english[s.ID].Attributes.Name,
 			lyricsHint: hint,
 		}
 		if !t.Video {
@@ -476,10 +547,6 @@ func mergeAlbum(local, en resource) *Album {
 	return out
 }
 
-func isNotFoundOrEmpty(err error) bool {
-	return errors.Is(err, errNoLyrics) || errors.Is(err, statusError(http.StatusNotFound))
-}
-
 func isRetryableLyricsError(err error) bool {
 	if code, ok := errors.AsType[statusError](err); ok {
 		return code == http.StatusTooManyRequests || code >= http.StatusInternalServerError
@@ -498,126 +565,160 @@ func lyricsTargets(tracks []Track) []Track {
 	return targets
 }
 
-func (c *Client) fetchAlbumLyrics(ctx context.Context, user, sf, lyricsLang string, syllable bool, tracks []Track) (map[string]Lyrics, bool) {
-	params := url.Values{
-		"extend":    {"ttmlLocalizations"},
+func (c *Client) fetchAlbumLyrics(ctx context.Context, user, sf, lyricsLang string, syllable bool, albumID string, album *Album) (map[string]Lyrics, bool) {
+	targets := lyricsTargets(album.Tracks)
+	if len(targets) == 0 {
+		return map[string]Lyrics{}, true
+	}
+
+	wantSyllable := syllable && slices.ContainsFunc(targets, func(t Track) bool { return t.lyricsHint != lyricsHintPlainOnly })
+	q := url.Values{
 		"l[script]": {"en-Latn"},
 	}
 	if lyricsLang != "" {
-		params.Set("l[lyrics]", lyricsLang)
+		q.Set("l[lyrics]", lyricsLang)
 	}
-	encoded := params.Encode()
+	if wantSyllable {
+		q.Set("include[songs]", "syllable-lyrics,lyrics")
+		q.Set("extend[syllable-lyrics]", "ttmlLocalizations")
+		q.Set("extend[lyrics]", "ttmlLocalizations")
+	} else {
+		q.Set("include[songs]", "lyrics")
+		q.Set("extend[lyrics]", "ttmlLocalizations")
+	}
 
-	results := map[string]Lyrics{}
-	targets := lyricsTargets(tracks)
-	if len(targets) == 0 {
-		return results, true
-	}
-
-	gctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	var g errgroup.Group
-	g.SetLimit(4)
-	var mu sync.Mutex
-	var fatal atomic.Bool
-	var failed atomic.Int32
-
-	for _, t := range targets {
-		track := t
-		g.Go(func() error {
-			l, err := c.fetchTrackLyrics(gctx, user, sf, track.ID, syllable && track.lyricsHint != lyricsHintPlainOnly, encoded)
-			if err == nil {
-				mu.Lock()
-				results[track.ID] = l
-				mu.Unlock()
-				return nil
-			}
-			if isNotFoundOrEmpty(err) {
-				return nil
-			}
-			if errors.Is(err, statusError(http.StatusUnauthorized)) || errors.Is(err, statusError(http.StatusForbidden)) {
-				c.clearStorefront(user)
-				fatal.Store(true)
-				cancel()
-				return nil
-			}
-			failed.Add(1)
-			return nil
-		})
-	}
-	_ = g.Wait()
-	if ctx.Err() != nil || fatal.Load() {
-		return nil, false
-	}
-	if failed.Load() > 0 && len(results) == 0 {
-		return nil, false
-	}
-	return results, true
-}
-
-func (c *Client) fetchTrackLyrics(ctx context.Context, user, sf, songID string, preferSyllable bool, encodedParams string) (Lyrics, error) {
-	if !preferSyllable {
-		return c.fetchLyricsEndpoint(ctx, user, sf, songID, "lyrics", encodedParams)
-	}
-	l, err := c.fetchLyricsEndpoint(ctx, user, sf, songID, "syllable-lyrics", encodedParams)
-	if err == nil {
-		return l, nil
-	}
-	if isNotFoundOrEmpty(err) {
-		fb, fbErr := c.fetchLyricsEndpoint(ctx, user, sf, songID, "lyrics", encodedParams)
-		if fbErr == nil {
-			return fb, nil
-		}
-		if !isNotFoundOrEmpty(fbErr) {
-			return Lyrics{}, fbErr
+	wantTracks := 0
+	for _, tr := range album.Tracks {
+		if !tr.Video {
+			wantTracks++
 		}
 	}
-	return Lyrics{}, err
-}
-
-func (c *Client) fetchLyricsEndpoint(ctx context.Context, user, sf, songID, subPath, encodedParams string) (Lyrics, error) {
-	address := c.api + "/v1/catalog/" + sf + "/songs/" + songID + "/" + subPath + "?" + encodedParams
-	var out struct {
-		Data []struct {
-			Attributes struct {
-				TTMLLocalizations string `json:"ttmlLocalizations"`
-				TTML              string `json:"ttml"`
-				Text              string `json:"text"`
-			} `json:"attributes"`
-		} `json:"data"`
-	}
-	var err error
-	for attempt := range 3 {
-		if attempt > 0 {
-			delay := c.retryBase << (attempt - 1)
-			if delay > 0 {
-				timer := time.NewTimer(delay)
-				select {
-				case <-ctx.Done():
-					timer.Stop()
-					return Lyrics{}, ctx.Err()
-				case <-timer.C:
-				}
+	address := c.api + "/v1/catalog/" + sf + "/albums/" + albumID + "?" + q.Encode()
+	fetched, err := c.fetchAlbumPages(ctx, user, address, q, wantTracks, c.decodeWithRetry)
+	if errors.Is(err, statusError(http.StatusNotFound)) {
+		if upc := strings.TrimSpace(album.UPC); upc != "" {
+			pageQ := q
+			uq := maps.Clone(q)
+			if enLoc, locErr := c.englishLocale(ctx, sf); locErr == nil && enLoc.tag != "" {
+				pageQ = maps.Clone(q)
+				pageQ.Set("l", enLoc.tag)
+				uq.Set("l", enLoc.tag)
 			}
-		}
-		out.Data = nil
-		err = c.apiDecode(ctx, address, user, &out)
-		if err == nil || !isRetryableLyricsError(err) || ctx.Err() != nil {
-			break
+			uq.Set("filter[upc]", upc)
+			address := c.api + "/v1/catalog/" + sf + "/albums?" + uq.Encode()
+			fetched, err = c.fetchAlbumPages(ctx, user, address, pageQ, wantTracks, c.decodeWithRetry)
 		}
 	}
 	if err != nil {
-		return Lyrics{}, err
+		if errors.Is(err, statusError(http.StatusUnauthorized)) || errors.Is(err, statusError(http.StatusForbidden)) {
+			c.clearStorefront(user)
+			return nil, false
+		}
+		if errors.Is(err, statusError(http.StatusNotFound)) {
+			return map[string]Lyrics{}, true
+		}
+		return nil, false
 	}
-	if len(out.Data) > 0 {
-		a := out.Data[0].Attributes
-		for _, candidate := range []string{a.TTMLLocalizations, a.TTML, a.Text} {
-			if strings.TrimSpace(candidate) != "" {
-				return ParseLyrics(candidate)
+	return extractBatchLyrics(targets, wantTracks, fetched.Relationships["tracks"].Data, syllable), true
+}
+
+func normalizeISRC(s string) string {
+	return strings.ToUpper(strings.TrimSpace(s))
+}
+
+func normalizeTitle(s string) string {
+	return strings.ToLower(strings.TrimSpace(s))
+}
+
+func titleMatches(t Track, name string) bool {
+	want := normalizeTitle(name)
+	if want == "" {
+		return false
+	}
+	if got := normalizeTitle(t.Title); got != "" && got == want {
+		return true
+	}
+	if got := normalizeTitle(t.altTitle); got != "" && got == want {
+		return true
+	}
+	return false
+}
+
+func extractBatchLyrics(targets []Track, wantTracks int, songs []resource, syllable bool) map[string]Lyrics {
+	byID := make(map[string]resource, len(songs))
+	byISRC := make(map[string]resource, len(songs))
+	dupISRC := map[string]bool{}
+	byPos := make(map[[2]int]resource, len(songs))
+	dupPos := map[[2]int]bool{}
+	nonVideoCount := 0
+	for _, s := range songs {
+		if s.Type == "music-videos" {
+			continue
+		}
+		nonVideoCount++
+		byID[s.ID] = s
+		if isrc := normalizeISRC(s.Attributes.ISRC); isrc != "" {
+			if _, exists := byISRC[isrc]; exists {
+				dupISRC[isrc] = true
+			} else {
+				byISRC[isrc] = s
+			}
+		}
+		pos := [2]int{max(1, s.Attributes.DiscNumber), s.Attributes.TrackNumber}
+		if pos[1] > 0 {
+			if _, exists := byPos[pos]; exists {
+				dupPos[pos] = true
+			} else {
+				byPos[pos] = s
 			}
 		}
 	}
-	return Lyrics{}, errNoLyrics
+
+	sameCount := wantTracks > 0 && nonVideoCount == wantTracks
+	results := make(map[string]Lyrics, len(targets))
+	for _, t := range targets {
+		song, ok := byID[t.ID]
+		if !ok {
+			if isrc := normalizeISRC(t.ISRC); isrc != "" && !dupISRC[isrc] {
+				song, ok = byISRC[isrc]
+			}
+		}
+		if !ok && sameCount && t.Number > 0 {
+			pos := [2]int{t.Disc, t.Number}
+			if candidate, exists := byPos[pos]; exists && !dupPos[pos] && titleMatches(t, candidate.Attributes.Name) {
+				song, ok = candidate, true
+			}
+		}
+		if !ok {
+			continue
+		}
+		if l, found := parseSongLyrics(song, syllable && t.lyricsHint != lyricsHintPlainOnly); found {
+			results[t.ID] = l
+		}
+	}
+	return results
+}
+
+func parseSongLyrics(song resource, preferSyllable bool) (Lyrics, bool) {
+	keys := []string{"lyrics"}
+	if preferSyllable {
+		keys = []string{"syllable-lyrics", "lyrics"}
+	}
+	for _, key := range keys {
+		rel := song.Relationships[key]
+		if len(rel.Data) == 0 {
+			continue
+		}
+		a := rel.Data[0].Attributes
+		for _, candidate := range []string{a.TTMLLocalizations, a.TTML, a.Text} {
+			if strings.TrimSpace(candidate) != "" {
+				if l, err := ParseLyrics(candidate); err == nil {
+					return l, true
+				}
+			}
+		}
+	}
+	return Lyrics{}, false
 }
 
 func withLyrics(base *Album, lyrics map[string]Lyrics) *Album {

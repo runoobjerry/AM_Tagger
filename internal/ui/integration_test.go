@@ -56,8 +56,8 @@ func TestAlbumToDisk(t *testing.T) {
 			_, _ = fmt.Fprint(w, `{"data":[{"id":"sg","attributes":{"defaultLanguageTag":"en-GB","supportedLanguageTags":["en-GB","zh-Hans-CN"]}}]}`)
 		case "/v1/catalog/sg/albums/123":
 			_, _ = fmt.Fprint(w, `{"data":[{"id":"123","attributes":{"name":"专辑","artistName":"歌手","artwork":{"url":"https://art.invalid/{w}x{h}.jpg","width":1200,"height":900}},"relationships":{"tracks":{"data":[{"id":"1","type":"songs","attributes":{"name":"月光","artistName":"歌手","trackNumber":1,"discNumber":1}}]}}}]}`)
-		case "/v1/catalog/jp/songs/1/syllable-lyrics":
-			_, _ = fmt.Fprint(w, `{"data":[{"attributes":{"ttmlLocalizations":"<tt xmlns:itunes='http://music.apple.com/lyric-ttml-internal' itunes:timing='Word'><head><metadata><iTunesMetadata xmlns='http://music.apple.com/lyric-ttml-internal'><translations><translation type='subtitle' xml:lang='zh-Hans'><text for='L1'>月光翻译</text></translation></translations></iTunesMetadata></metadata></head><body><div><p begin='2.345' end='3.000' itunes:key='L1'><span begin='2.345' end='2.600'>月</span><span begin='2.600' end='3.000'>光</span></p></div></body></tt>"}}]}`)
+		case "/v1/catalog/jp/albums/123":
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"123","relationships":{"tracks":{"data":[{"id":"1","type":"songs","relationships":{"syllable-lyrics":{"data":[{"attributes":{"ttmlLocalizations":"<tt xmlns:itunes='http://music.apple.com/lyric-ttml-internal' itunes:timing='Word'><head><metadata><iTunesMetadata xmlns='http://music.apple.com/lyric-ttml-internal'><translations><translation type='subtitle' xml:lang='zh-Hans'><text for='L1'>月光翻译</text></translation></translations></iTunesMetadata></metadata></head><body><div><p begin='2.345' end='3.000' itunes:key='L1'><span begin='2.345' end='2.600'>月</span><span begin='2.600' end='3.000'>光</span></p></div></body></tt>"}}]}}}]}}}]}`)
 		case "/640x480.jpg":
 			previewDownloads.Add(1)
 			_, _ = w.Write(previewCover.Bytes())

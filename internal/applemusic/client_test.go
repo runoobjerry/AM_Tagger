@@ -318,14 +318,15 @@ func TestFetch(t *testing.T) {
 			default:
 				t.Error("locale", r.URL.Query().Get("l"))
 			}
-		case r.URL.Path == "/v1/catalog/jp/songs/42/syllable-lyrics":
+		case strings.HasPrefix(r.URL.Path, "/v1/catalog/jp/albums/"):
 			if r.Header.Get("Media-User-Token") == "" {
 				t.Error("missing user")
 			}
-			if r.URL.Query().Get("extend") != "ttmlLocalizations" || r.URL.Query().Get("l[lyrics]") != "zh-Hans-CN" || r.URL.Query().Get("l[script]") != "en-Latn" {
+			q := r.URL.Query()
+			if q.Get("include[songs]") != "syllable-lyrics,lyrics" || q.Get("extend[syllable-lyrics]") != "ttmlLocalizations" || q.Get("extend[lyrics]") != "ttmlLocalizations" || q.Get("l[lyrics]") != "zh-Hans-CN" || q.Get("l[script]") != "en-Latn" {
 				t.Error("unexpected lyrics query", r.URL.RawQuery)
 			}
-			_, _ = fmt.Fprint(w, `{"data":[{"attributes":{"ttmlLocalizations":"<tt><p begin='1.0'>词</p></tt>"}}]}`)
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"1","relationships":{"tracks":{"data":[{"id":"42","type":"songs","relationships":{"syllable-lyrics":{"data":[{"attributes":{"ttmlLocalizations":"<tt><p begin='1.0'>词</p></tt>"}}]}}}]}}}]}`)
 			return
 		default:
 			t.Error("region", r.URL.Path)
@@ -433,13 +434,13 @@ func TestFetchDecoupledLyrics(t *testing.T) {
 		case "/v1/catalog/sg/albums/1":
 			metaCalls.Add(1)
 			_, _ = fmt.Fprint(w, `{"data":[{"id":"1","attributes":{"name":"专辑"},"relationships":{"tracks":{"data":[{"id":"42","attributes":{"name":"歌"}}]}}}]}`)
-		case "/v1/catalog/jp/songs/42/syllable-lyrics":
+		case "/v1/catalog/jp/albums/1":
 			subCalls.Add(1)
 			if failLyrics.Load() {
 				w.WriteHeader(http.StatusForbidden)
 				return
 			}
-			_, _ = fmt.Fprint(w, `{"data":[{"attributes":{"ttml":"<tt><p begin='1.0'>词</p></tt>"}}]}`)
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"1","relationships":{"tracks":{"data":[{"id":"42","type":"songs","relationships":{"syllable-lyrics":{"data":[{"attributes":{"ttml":"<tt><p begin='1.0'>词</p></tt>"}}]}}}]}}}]}`)
 		default:
 			t.Error("unexpected path", r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
@@ -496,8 +497,8 @@ func TestFetchDecoupledLyrics(t *testing.T) {
 }
 
 func TestFetchLyricsFallbackAndHints(t *testing.T) {
-	var syl1, lyr1, syl2, lyr2, any3 atomic.Int32
-	var lastLang atomic.Value
+	var batchCalls atomic.Int32
+	var lastInclude, lastLang atomic.Value
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/storefronts/sg":
@@ -510,22 +511,15 @@ func TestFetchLyricsFallbackAndHints(t *testing.T) {
 				`{"id":"2","type":"songs","attributes":{"name":"S2","hasLyrics":true,"hasTimeSyncedLyrics":false}},`+
 				`{"id":"3","type":"songs","attributes":{"name":"S3","hasLyrics":false,"hasTimeSyncedLyrics":false}}`+
 				`]}}}]}`)
-		case "/v1/catalog/tr/songs/1/syllable-lyrics":
-			syl1.Add(1)
+		case "/v1/catalog/tr/albums/9":
+			batchCalls.Add(1)
+			lastInclude.Store(r.URL.Query().Get("include[songs]"))
 			lastLang.Store(r.URL.Query().Get("l[lyrics]"))
-			w.WriteHeader(http.StatusNotFound)
-		case "/v1/catalog/tr/songs/1/lyrics":
-			lyr1.Add(1)
-			_, _ = fmt.Fprint(w, `{"data":[{"attributes":{"ttmlLocalizations":"<tt><p begin='1.0'>fallback-line</p></tt>","ttml":"<tt><p begin='1.0'>ignored</p></tt>"}}]}`)
-		case "/v1/catalog/tr/songs/2/syllable-lyrics":
-			syl2.Add(1)
-			w.WriteHeader(http.StatusNotFound)
-		case "/v1/catalog/tr/songs/2/lyrics":
-			lyr2.Add(1)
-			_, _ = fmt.Fprint(w, `{"data":[{"attributes":{"text":"plain only text"}}]}`)
-		case "/v1/catalog/tr/songs/3/syllable-lyrics", "/v1/catalog/tr/songs/3/lyrics":
-			any3.Add(1)
-			w.WriteHeader(http.StatusNotFound)
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"9","relationships":{"tracks":{"data":[`+
+				`{"id":"1","type":"songs","relationships":{"lyrics":{"data":[{"attributes":{"ttmlLocalizations":"<tt><p begin='1.0'>fallback-line</p></tt>","ttml":"<tt><p begin='1.0'>ignored</p></tt>"}}]}}},`+
+				`{"id":"2","type":"songs","relationships":{"syllable-lyrics":{"data":[{"attributes":{"ttml":"<tt><p begin='1.0'>wrong-syllable</p></tt>"}}]},"lyrics":{"data":[{"attributes":{"text":"plain only text"}}]}}},`+
+				`{"id":"3","type":"songs","relationships":{"lyrics":{"data":[{"attributes":{"text":"skipped"}}]}}}`+
+				`]}}}]}`)
 		default:
 			t.Error("unexpected path", r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
@@ -541,7 +535,7 @@ func TestFetchLyricsFallbackAndHints(t *testing.T) {
 	c.now = func() time.Time { return now }
 	c.token = tokenCache{"fake", now.Add(time.Hour)}
 
-	// Cross-region LyricsLocale overrides Locale and falls back from /syllable-lyrics to /lyrics.
+	// Cross-region LyricsLocale overrides Locale and falls back from syllable-lyrics to lyrics within one batch call.
 	a, err := c.Fetch(t.Context(), Request{URL: website + "/sg/album/9", Region: "sg", Locale: "en-US", LyricsLocale: "zh-Hans-CN", User: "fiction", Lyrics: true, LyricsSyllable: true})
 	if err != nil {
 		t.Fatal(err)
@@ -549,11 +543,8 @@ func TestFetchLyricsFallbackAndHints(t *testing.T) {
 	if a.LyricsUnavailable || a.Tracks[0].Lyrics.Text != "fallback-line" || a.Tracks[1].Lyrics.Text != "plain only text" || a.Tracks[1].Lyrics.ValidTTML() || a.Tracks[2].Lyrics.Text != "" {
 		t.Fatalf("unexpected tracks: %+v", a.Tracks)
 	}
-	if syl1.Load() != 1 || lyr1.Load() != 1 || syl2.Load() != 0 || lyr2.Load() != 1 || any3.Load() != 0 {
-		t.Fatalf("unexpected endpoint counts: syl1=%d lyr1=%d syl2=%d lyr2=%d any3=%d", syl1.Load(), lyr1.Load(), syl2.Load(), lyr2.Load(), any3.Load())
-	}
-	if lastLang.Load() != "zh-Hans-CN" {
-		t.Fatalf("expected l[lyrics]=zh-Hans-CN, got %v", lastLang.Load())
+	if batchCalls.Load() != 1 || lastInclude.Load() != "syllable-lyrics,lyrics" || lastLang.Load() != "zh-Hans-CN" {
+		t.Fatalf("unexpected batch request: calls=%d include=%v lang=%v", batchCalls.Load(), lastInclude.Load(), lastLang.Load())
 	}
 
 	// Changing LyricsLocale misses lyrics cache and re-fetches with new l[lyrics] while reusing metadata cache.
@@ -561,17 +552,17 @@ func TestFetchLyricsFallbackAndHints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lastLang.Load() != "ja-JP" || syl1.Load() != 2 {
-		t.Fatalf("expected lyrics refetch on language change, got lang=%v syl1=%d", lastLang.Load(), syl1.Load())
+	if batchCalls.Load() != 2 || lastLang.Load() != "ja-JP" {
+		t.Fatalf("expected lyrics refetch on language change, got calls=%d lang=%v", batchCalls.Load(), lastLang.Load())
 	}
 
-	// Switching to line-by-line mode (LyricsSyllable=false) skips /syllable-lyrics and queries /lyrics directly.
+	// Switching to line-by-line mode (LyricsSyllable=false) requests only lyrics in the batch query.
 	_, err = c.Fetch(t.Context(), Request{URL: website + "/sg/album/9", Region: "sg", Locale: "en-US", LyricsLocale: "ja-JP", User: "fiction", Lyrics: true, LyricsSyllable: false})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if syl1.Load() != 2 || lyr1.Load() != 3 {
-		t.Fatalf("expected direct /lyrics fetch in line mode, got syl1=%d lyr1=%d", syl1.Load(), lyr1.Load())
+	if batchCalls.Load() != 3 || lastInclude.Load() != "lyrics" {
+		t.Fatalf("expected line-only batch fetch, got calls=%d include=%v", batchCalls.Load(), lastInclude.Load())
 	}
 }
 
@@ -590,7 +581,7 @@ func TestFetchLyricsUnauthorizedStopsWithoutRetryStorm(t *testing.T) {
 			_, _ = fmt.Fprint(w, `{"data":[{"id":"jp","attributes":{"defaultLanguageTag":"ja-JP"}}]}`)
 		case "/v1/catalog/sg/albums/7":
 			_, _ = fmt.Fprint(w, `{"data":[{"id":"7","attributes":{"name":"A"},"relationships":{"tracks":{"data":[{"id":"1","type":"songs","attributes":{"name":"T1"}},{"id":"2","type":"songs","attributes":{"name":"T2"}}]}}}]}`)
-		case "/v1/catalog/jp/songs/1/syllable-lyrics", "/v1/catalog/jp/songs/2/syllable-lyrics":
+		case "/v1/catalog/jp/albums/7":
 			lyricsCalls.Add(1)
 			w.WriteHeader(http.StatusUnauthorized)
 		default:
@@ -620,8 +611,8 @@ func TestFetchLyricsUnauthorizedStopsWithoutRetryStorm(t *testing.T) {
 	if !a.LyricsUnavailable {
 		t.Fatal("expected LyricsUnavailable on 401")
 	}
-	if lyricsCalls.Load() > 2 {
-		t.Fatalf("expected no duplicate 401 retry when JWT unchanged, got %d lyrics calls", lyricsCalls.Load())
+	if lyricsCalls.Load() != 1 {
+		t.Fatalf("expected single lyrics batch request when JWT unchanged, got %d lyrics calls", lyricsCalls.Load())
 	}
 	c.mu.Lock()
 	cachedRegion := c.userRegion
