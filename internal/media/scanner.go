@@ -77,10 +77,32 @@ func read(root, path string) (File, error) {
 		return File{}, err
 	}
 	get := func(key string) string { return strings.Join(tags[key], ", ") }
+	first := func(key string) string {
+		for _, v := range tags[key] {
+			if v = strings.TrimSpace(v); v != "" {
+				return v
+			}
+		}
+		return ""
+	}
 	year, _, _ := strings.Cut(get("DATE"), "-")
 	track, tracks, _ := strings.Cut(get("TRACKNUMBER"), "/")
 	disc, discs, _ := strings.Cut(get("DISCNUMBER"), "/")
-	return File{root, path, true, map[string]string{"filename": filepath.Base(path), "title": get("TITLE"), "artist": get("ARTIST"), "album": get("ALBUM"), "album_artist": get("ALBUMARTIST"), "genre": get("GENRE"), "year": year, "track": track, "track_total": tracks, "disc": disc, "disc_total": discs}, info}, nil
+	return File{root, path, true, map[string]string{
+		"filename":        filepath.Base(path),
+		"title":           get("TITLE"),
+		"artist":          get("ARTIST"),
+		"album":           get("ALBUM"),
+		"album_artist":    get("ALBUMARTIST"),
+		"genre":           get("GENRE"),
+		"year":            year,
+		"track":           track,
+		"track_total":     tracks,
+		"disc":            disc,
+		"disc_total":      discs,
+		"upc":             first("UPC"),
+		"itunes_album_id": first("ITUNESALBUMID"),
+	}, info}, nil
 }
 
 func natural(a, b string) int {

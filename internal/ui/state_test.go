@@ -229,3 +229,48 @@ func TestWrite(t *testing.T) {
 		t.Fatal("unexpected succeeded filename in error modal")
 	}
 }
+
+func TestMatchLocal(t *testing.T) {
+	m, tt, step := mounted(t)
+	tracks(t, m, step)
+	files := m.Files.Peek()
+	files[0].Values["itunes_album_id"] = "111"
+	files[1].Values["upc"] = "00602445868162"
+	files[1].Values["album_artist"] = "Selected Artist"
+	files[1].Values["artist"] = "Track Artist"
+	files[1].Values["album"] = "Selected Album"
+	m.Files.Set(files)
+	m.Selected.Set(files[1].Path)
+	tt.Frame()
+
+	var gotQuery applemusic.MatchQuery
+	m.match = func(_ context.Context, _ applemusic.Request, q applemusic.MatchQuery) (*applemusic.Album, error) {
+		gotQuery = q
+		return &applemusic.Album{ID: "987654", Name: "Selected Album", Artist: "Selected Artist"}, nil
+	}
+	if err := tt.Click(m.tr("toolbar.matchLocal")); err != nil {
+		t.Fatal(err)
+	}
+	if !m.Fetching.Peek() {
+		t.Fatal("matchLocal did not start fetching")
+	}
+	step()
+	if gotQuery.AlbumID != "" || gotQuery.UPC != "00602445868162" || gotQuery.Artist != "Selected Artist" || gotQuery.Album != "Selected Album" || gotQuery.TrackCount != 3 {
+		t.Fatalf("unexpected match query: %+v", gotQuery)
+	}
+	if m.URL.Peek() != "987654" {
+		t.Fatalf("expected URL auto-filled with 987654, got %q", m.URL.Peek())
+	}
+	if m.Album.Peek() == nil || m.Album.Peek().ID != "987654" {
+		t.Fatalf("unexpected album: %+v", m.Album.Peek())
+	}
+
+	m.match = func(_ context.Context, _ applemusic.Request, _ applemusic.MatchQuery) (*applemusic.Album, error) {
+		return nil, applemusic.ErrMatchNotFound
+	}
+	m.MatchLocal()
+	step()
+	if n := m.Notice.Peek(); n == nil || n.Key != "toast.matchError" {
+		t.Fatalf("expected toast.matchError, got %+v", n)
+	}
+}

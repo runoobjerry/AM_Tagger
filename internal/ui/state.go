@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"path/filepath"
@@ -25,6 +26,7 @@ type Model struct {
 	Storefront                            *ui.Signal[string]
 	update                                func(func())
 	fetch                                 func(context.Context, applemusic.Request) (*applemusic.Album, error)
+	match                                 func(context.Context, applemusic.Request, applemusic.MatchQuery) (*applemusic.Album, error)
 	validate                              func(context.Context, string) (string, error)
 	clearCache                            func()
 	path                                  string
@@ -55,6 +57,7 @@ func New(s config.Settings, path, version string, c *applemusic.Client, update f
 		Storefront:     ui.NewSignal("-"),
 		update:         update,
 		fetch:          c.Fetch,
+		match:          c.Match,
 		validate:       c.Validate,
 		clearCache:     c.ClearCache,
 		path:           path,
@@ -280,11 +283,8 @@ func (m *Model) release() {
 	m.Album.Set(nil)
 }
 
-func (m *Model) Fetch() {
-	if m.Checking.Peek() || m.Fetching.Peek() || m.Writing.Peek() {
-		return
-	}
-	r := applemusic.Request{
+func (m *Model) fetchRequest() applemusic.Request {
+	return applemusic.Request{
 		URL:            m.URL.Peek(),
 		Region:         m.Region.Peek(),
 		Locale:         m.Locale.Peek(),
@@ -293,19 +293,60 @@ func (m *Model) Fetch() {
 		Lyrics:         m.Download.Peek(),
 		LyricsSyllable: m.LyricsSyllable.Peek(),
 	}
-	m.Fetching.Set(true)
-	var prevID, prevArt string
-	var thumbnail *ui.Bitmap
-	if _, id, err := applemusic.ParseURL(r.URL); err == nil {
-		if prev, thumb := m.Album.Peek(), m.Cover.Peek(); prev != nil && thumb != nil && prev.ID == id {
-			prevID, prevArt = prev.ID, prev.Artwork.URL
-			thumbnail = thumb
+}
+
+func (m *Model) Fetch() {
+	if m.Checking.Peek() || m.Fetching.Peek() || m.Writing.Peek() {
+		return
+	}
+	r := m.fetchRequest()
+	m.runFetch(r.Lyrics, false, func(ctx context.Context) (*applemusic.Album, error) {
+		return m.fetch(ctx, r)
+	})
+}
+
+func (m *Model) MatchLocal() {
+	if m.Checking.Peek() || m.Fetching.Peek() || m.Importing.Peek() || m.Writing.Peek() {
+		return
+	}
+	files := m.Files.Peek()
+	if len(files) == 0 {
+		return
+	}
+	target := files[0]
+	if selected := m.Selected.Peek(); selected != "" {
+		for _, f := range files {
+			if f.Path == selected {
+				target = f
+				break
+			}
 		}
 	}
+	query := applemusic.MatchQuery{
+		AlbumID:    target.Values["itunes_album_id"],
+		UPC:        target.Values["upc"],
+		Artist:     cmp.Or(strings.TrimSpace(target.Values["album_artist"]), strings.TrimSpace(target.Values["artist"])),
+		Album:      target.Values["album"],
+		TrackCount: len(files),
+	}
+	r := m.fetchRequest()
+	m.runFetch(r.Lyrics, true, func(ctx context.Context) (*applemusic.Album, error) {
+		return m.match(ctx, r, query)
+	})
+}
+
+func (m *Model) runFetch(wantLyrics, fillURL bool, load func(context.Context) (*applemusic.Album, error)) {
+	var prevID, prevArt string
+	var thumbnail *ui.Bitmap
+	if prev, thumb := m.Album.Peek(), m.Cover.Peek(); prev != nil && thumb != nil {
+		prevID, prevArt = prev.ID, prev.Artwork.URL
+		thumbnail = thumb
+	}
+	m.Fetching.Set(true)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
-		a, err := m.fetch(ctx, r)
+		a, err := load(ctx)
 		var img *ui.Bitmap
 		var coverErr error
 		reused := err == nil && thumbnail != nil && a.ID == prevID && a.Artwork.URL == prevArt
@@ -326,18 +367,24 @@ func (m *Model) Fetch() {
 			m.Fetching.Set(false)
 			if err != nil {
 				key := "toast.requestError"
-				if errors.Is(err, applemusic.ErrLink) {
+				switch {
+				case errors.Is(err, applemusic.ErrLink):
 					key = "toast.linkError"
-				} else if errors.Is(err, applemusic.ErrAuth) {
+				case errors.Is(err, applemusic.ErrAuth):
 					key = "toast.authError"
+				case errors.Is(err, applemusic.ErrMatchNotFound):
+					key = "toast.matchError"
 				}
 				m.Notice.Set(&Toast{Key: key})
 				return
 			}
+			if fillURL && a.ID != "" {
+				m.URL.Set(a.ID)
+			}
 			m.Album.Set(a)
 			m.Cover.Set(img)
 			key := "toast.fetched"
-			if r.Lyrics {
+			if wantLyrics {
 				if a.LyricsUnavailable {
 					key = "toast.lyricsError"
 				} else {

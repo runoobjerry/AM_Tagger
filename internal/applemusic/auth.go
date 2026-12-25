@@ -22,8 +22,9 @@ import (
 )
 
 const (
-	website = "https://music.apple.com"
-	api     = "https://amp-api.music.apple.com"
+	website   = "https://music.apple.com"
+	api       = "https://amp-api.music.apple.com"
+	searchAPI = "https://itunes.apple.com"
 )
 
 var (
@@ -40,8 +41,8 @@ func (s statusError) Error() string { return fmt.Sprintf("%s (HTTP %d)", ErrRequ
 func (s statusError) Unwrap() error { return ErrRequest }
 
 type Client struct {
-	http                *http.Client
-	web, api, cachePath string
+	http                        *http.Client
+	web, api, search, cachePath string
 	now                 func() time.Time
 	retryBase           time.Duration
 	flight              singleflight.Group
@@ -67,7 +68,7 @@ type tokenCache struct {
 }
 
 func NewClient(cacheDir string) *Client {
-	c := &Client{web: website, api: api, now: time.Now, retryBase: 200 * time.Millisecond}
+	c := &Client{web: website, api: api, search: searchAPI, now: time.Now, retryBase: 200 * time.Millisecond}
 	c.http = &http.Client{
 		Timeout: 25 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {

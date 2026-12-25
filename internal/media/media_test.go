@@ -479,3 +479,23 @@ func TestDownloadCoverSized(t *testing.T) {
 		}
 	}
 }
+
+func TestScanLocalMatchTags(t *testing.T) {
+	b := sample(t, "track.m4a")
+	p := b.Files[0].Path
+	must(t, taglib.WriteTags(p, map[string][]string{
+		"ITUNESALBUMID": {"1440857781"},
+		"UPC":           {"00602557056273"},
+		"ALBUMARTIST":   {"Album Artist"},
+		"ALBUM":         {"Album Name"},
+	}, 0))
+	files, err := Scan([]string{p})
+	must(t, err)
+	if len(files) != 1 {
+		t.Fatalf("got %d files", len(files))
+	}
+	v := files[0].Values
+	if v["itunes_album_id"] != "1440857781" || v["upc"] != "00602557056273" || v["album_artist"] != "Album Artist" || v["album"] != "Album Name" {
+		t.Fatalf("unexpected scanned values: %+v", v)
+	}
+}

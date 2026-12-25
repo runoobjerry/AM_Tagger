@@ -107,6 +107,10 @@ func (c *Client) Fetch(ctx context.Context, r Request) (*Album, error) {
 	if !region.MatchString(r.Region) {
 		return nil, ErrLink
 	}
+	return c.fetchResolved(ctx, r, id, nil)
+}
+
+func (c *Client) fetchResolved(ctx context.Context, r Request, id string, preloaded *resource) (*Album, error) {
 	lyricsLang := strings.TrimSpace(r.LyricsLocale)
 	if lyricsLang == "" {
 		lyricsLang = strings.TrimSpace(r.Locale)
@@ -118,7 +122,7 @@ func (c *Client) Fetch(ctx context.Context, r Request) (*Album, error) {
 	needMeta := base == nil
 	needLyrics := r.Lyrics && lk.User != "" && trackLyrics == nil
 	if needMeta || needLyrics {
-		fetchedMeta, fetchedLyrics, err := c.fetchMissing(ctx, r, mk, lk, base, needMeta, needLyrics, gen)
+		fetchedMeta, fetchedLyrics, err := c.fetchMissing(ctx, r, mk, lk, base, preloaded, needMeta, needLyrics, gen)
 		if err != nil {
 			return nil, err
 		}
@@ -187,7 +191,7 @@ func (c *Client) storeLyrics(lk lyricsKey, lang string, gen uint64, lyrics map[s
 	c.mu.Unlock()
 }
 
-func (c *Client) fetchMissing(ctx context.Context, r Request, mk metaKey, lk lyricsKey, cachedBase *Album, needMeta, needLyrics bool, gen uint64) (*Album, map[string]Lyrics, error) {
+func (c *Client) fetchMissing(ctx context.Context, r Request, mk metaKey, lk lyricsKey, cachedBase *Album, preloaded *resource, needMeta, needLyrics bool, gen uint64) (*Album, map[string]Lyrics, error) {
 	if !needMeta && needLyrics && len(lyricsTargets(cachedBase.Tracks)) == 0 {
 		empty := map[string]Lyrics{}
 		c.storeLyrics(lk, lk.Lang, gen, empty)
@@ -201,11 +205,15 @@ func (c *Client) fetchMissing(ctx context.Context, r Request, mk metaKey, lk lyr
 	var subSF, subLang string
 	group, gctx := errgroup.WithContext(ctx)
 	if needMeta {
-		group.Go(func() error {
-			var err error
-			local, err = c.catalog(gctx, r.Region, r.Locale, lk.ID)
-			return err
-		})
+		if preloaded != nil {
+			local = *preloaded
+		} else {
+			group.Go(func() error {
+				var err error
+				local, err = c.catalog(gctx, r.Region, r.Locale, lk.ID)
+				return err
+			})
+		}
 		group.Go(func() error {
 			loc, err := c.englishLocale(gctx, r.Region)
 			if err != nil {
