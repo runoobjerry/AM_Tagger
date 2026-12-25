@@ -302,7 +302,6 @@ func (m *Model) Fetch() {
 			thumbnail = thumb
 		}
 	}
-	m.release()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()

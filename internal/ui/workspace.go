@@ -105,7 +105,6 @@ func (m *Model) workspace() {
 				Placeholder: m.tr("toolbar.url"),
 				Label:       m.tr("toolbar.url"),
 				Disabled:    m.Fetching.Get,
-				OnChange:    m.release,
 				OnSubmit:    m.Fetch,
 			}).Style(kit.Grow, s.Basis(0))
 			kit.LoadingButton(m.tr("toolbar.fetch"), m.tr("toolbar.fetching"), lucide.CloudDownload(), m.Fetching.Get, m.Fetch).

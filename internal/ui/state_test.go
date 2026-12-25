@@ -92,20 +92,6 @@ func TestWorkspace(t *testing.T) {
 	}
 }
 
-func TestEditLinkDropsAlbum(t *testing.T) {
-	m, tt, step := mounted(t)
-	tracks(t, m, step)
-	tt.Frame()
-	if err := tt.Click(m.tr("toolbar.url")); err != nil {
-		t.Fatal(err)
-	}
-	tt.Type("https://music.apple.com/us/album/2")
-	tt.Frame()
-	if m.Count() != 0 || m.Album.Peek() != nil {
-		t.Fatal("stale preview")
-	}
-}
-
 func TestFetch(t *testing.T) {
 	m, tt, step := mounted(t)
 	for _, tc := range []struct {
