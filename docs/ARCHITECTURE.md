@@ -1,77 +1,122 @@
-# AM Tagger 架构
+# 系统架构
 
-[开发文档索引](README.md) · [UI 设计与交互指南](UI_DESIGN.md) · [开发与发布](DEVELOPMENT.md)
+[开发文档索引](README.md) · [开发行为规范](../AGENTS.md) · [UI 设计与交互指南](UI_DESIGN.md) · [开发与发布](DEVELOPMENT.md) · [发布包启动与日志](LAUNCHER.md)
 
-AM Tagger 使用 Go 和 MyGo 原生 GPU 界面，在 macOS 和 Windows 上按 Apple Music 专辑链接为本地 M4A、MP4 文件打标。写入及重命名都在音频所在目录完成。单曲与音乐视频独立打标、动态封面、无头命令行和在线更新暂未提供。
+章节：[系统地图](#系统地图) · [模块与状态归属](#模块与状态归属) · [元数据获取与预览](#元数据获取与预览) · [写入管道与故障处理](#写入管道与故障处理) · [业务与安全不变量](#业务与安全不变量) · [能力边界](#能力边界)
 
-## 模块与依赖
+## 系统地图
 
-| 模块 | 职责 | 依赖的项目模块 |
+AM Tagger 是单进程原生桌面应用，基于 Go、MyGo 原生 GPU 界面与 `go.senan.xyz/taglib`（内嵌 WebAssembly），在 macOS 与 Windows 上将本地文件扫描、Apple Music 元数据拉取、只读预览与隔离写入解耦。
+
+```mermaid
+flowchart LR
+  Entry["cmd/am-tagger 启动装配"] --> UI["internal/ui 原生工作台"]
+  Entry --> AM["internal/applemusic 客户端"]
+  Entry --> Cfg["internal/config 配置与目录"]
+  UI --> Media["internal/media 扫描、配对与写入"]
+  UI --> AM
+  UI --> Cfg
+  Media --> TagLib["taglib (WASM)"]
+  Media --> FS["本地音频目录 (os.Root)"]
+  Media --> CDN["Apple 封面 CDN"]
+  AM --> AppleAPI["Apple Music / iTunes API"]
+  AM --> Cfg
+  Cfg --> YAML["config.yaml / public.yaml"]
+```
+
+界面布局、组件规范与交互细节见 [UI 设计与交互指南](UI_DESIGN.md)；本地构建与校验流程见[开发与发布](DEVELOPMENT.md)；数据目录位置与日志排查见[发布包启动与日志](LAUNCHER.md)。
+
+## 模块与状态归属
+
+| 模块 | 入口 | 核心职责 |
 | --- | --- | --- |
-| [cmd/am-tagger](../cmd/am-tagger/main.go) | 打开日志，加载配置，创建客户端和原生窗口 | config、applemusic、ui |
-| [ui](../internal/ui/state.go) | 管理队列、设置、预览、请求及写入进度 | config、applemusic、media |
-| [media](../internal/media/writer.go) | 扫描、配对、生成目标名、写标签和外置文件 | config、applemusic |
-| [applemusic](../internal/applemusic/client.go) | 鉴权、请求目录数据、合并制作人员和歌词 | config |
-| [config](../internal/config/store.go) | 定位数据目录，读写格式化 YAML | 无 |
+| 启动装配 | [`cmd/am-tagger/main.go`](../cmd/am-tagger/main.go) | 初始化日志、加载配置、显式装配 `applemusic.Client` 与 MyGo 窗口，并在写入期间拦截窗口关闭转为取消 |
+| 原生工作台 | [`internal/ui/state.go`](../internal/ui/state.go)、[`workspace.go`](../internal/ui/workspace.go) | 管理响应式信号状态、文件队列交互、槽位派生预览与后台任务编排（内部源码地图见 [UI 设计与交互指南](UI_DESIGN.md)） |
+| 媒体处理 | [`internal/media/scanner.go`](../internal/media/scanner.go)、[`writer.go`](../internal/media/writer.go) | 扫描与排序音频、与曲目逐槽位配对、校验路径安全、渲染文件名与标签映射、下载封面并执行隔离写入与发布 |
+| Apple Music 客户端 | [`internal/applemusic/auth.go`](../internal/applemusic/auth.go)、[`client.go`](../internal/applemusic/client.go)、[`match.go`](../internal/applemusic/match.go)、[`lyrics.go`](../internal/applemusic/lyrics.go) | 抓取与刷新公开 JWT、校验订阅归属区、解析专辑链接与本地反查、并发拉取多区域目录与制作人员、批量拉取并转换歌词 |
+| 配置与目录 | [`internal/config/store.go`](../internal/config/store.go) | 定位跨平台数据目录（支持 `AM_TAGGER_HOME` 隔离），原子读写 `config.yaml` 与缓存 YAML |
 
-核心包不依赖窗口或 MyGo。TagLib 通过 Go 模块内的 WebAssembly 实现读写。业务代码和跨平台检查使用 `CGO_ENABLED=0`，仅本机竞态测试按 Go 运行时要求启用 CGO。
+### 依赖约束
 
-## 从导入到预览
+- **单向分层**：核心业务包（`config`、`applemusic`、`media`）不得反向依赖 `internal/ui` 或 MyGo；`internal/ui/kit` 保持零业务依赖。
+- **显式装配**：由 `cmd/am-tagger` 在启动阶段组装客户端与窗口回调，不依赖全局业务单例。
+- **零 CGO**：业务代码、跨平台静态检查与正式构建保持 `CGO_ENABLED=0`，TagLib 通过内嵌 WebAssembly 运行时读写媒体文件（仅本机竞态测试按 Go 运行时要求启用 CGO）。
 
-1. 扫描器遍历文件和目录，仅接收 `.m4a` 与 `.mp4`，排除 `Cover.mp4`。它记录根目录、路径、文件身份、大小和修改时间，读取既有标签（含 `ITUNESALBUMID` 与 `UPC`）供排序、显示与本地元数据匹配。文本列按自然顺序排序，音轨号先比碟号，再比音轨号。见 [scanner.go](../internal/media/scanner.go)。
-2. 客户端接受纯数字专辑 ID 以及 `music.apple.com` / `*.music.apple.com` 专辑链接（允许 `http://`、`https://` 或省略协议），从网页脚本提取以 `eyJ` 开头的公开 JWT。有效期内直接复用内存或磁盘缓存令牌，仅在接口返回 HTTP 401 时通过 `singleflight` 合并刷新并重试一次。订阅归属区通过 `/v1/me/storefront` 在内存按令牌缓存并与目录请求并发拉取；订阅令牌缺失或归属区域校验失败时，仍可获取基础元数据和封面。此外，`Client.Match` 支持根据当前选中行（无选中时取首行）的本地标签按严格互斥优先级解析专辑（不跨级回退）：（1）存在 `ITUNESALBUMID` 直接按纯数字 ID 拉取；（2）存在 `UPC` 清洗数字并构造 12/13/14 位补零候选，通过 `filter[upc]` 携带 `l` 与 `include[songs]=credits` 经 `fetchAlbumPages` 一次拉回目标区目录并直接注入共享拉取管线 `fetchResolved`，省去重复的 `/albums/{id}` 往返；（3）歌手（`ALBUMARTIST` 优先，缺失回退 `ARTIST`）与专辑名均非空时通过 iTunes Search API（`media=music&entity=album&country={region}`）做规范化精确及版本后缀匹配，按曲目数与 `explicit` 择优后再按 ID 拉取；（4）均不满足或未命中则返回 `ErrMatchNotFound`。界面匹配成功后自动将纯数字专辑 ID 回填至顶部链接输入框。见 [client.go](../internal/applemusic/client.go)、[match.go](../internal/applemusic/match.go) 和 [auth.go](../internal/applemusic/auth.go)。
-3. 客户端用 `errgroup` 并发请求目标区目录、目标区支持的英文语言目录（通过 `/v1/storefronts/{region}` 解析并缓存，若所选语言已是该英文标签则复用），并在勾选「下载歌词」（`Request.Lyrics == true`）且订阅令牌非空时并发解析归属区与默认语言，再通过归属区专辑接口批量拉取歌词（逐字模式且存在支持逐字的曲目时携带 `include[songs]=syllable-lyrics,lyrics` 与 `extend[syllable-lyrics]`/`extend[lyrics]=ttmlLocalizations`、`l[script]=en-Latn` 及非空 `l[lyrics]`；逐行模式或全部目标曲目均为 `hasTimeSyncedLyrics=false` 时仅请求 `include[songs]=lyrics` 与 `extend[lyrics]=ttmlLocalizations`；按 ID 请求返回 404（含空 `data`/`tracks`）且存在 UPC 时，回退 `filter[upc]` 查询，优先取非视频曲目数一致或非空候选中 `contentRating` 为 `explicit` 的版本，并在回退时尽量按归属区英文语言拉取曲目标题；随后按「曲目 ID →（未命中时）唯一 ISRC → 同非视频曲目数下唯一 `(disc, track)`（`track > 0`）且标题（本地或英文）匹配」配对）。目标区确定曲目顺序、本地化名称与首个流派值，英文语言目录提供英文角色；若英文角色获取失败则降级省略制作人员并通过提示条提醒。合并时先按曲目 ID 定位，再按人员 ID 匹配姓名，过滤重复的 `Composer`（保留 `Lyrics` 等制作人员角色）。歌词按目标曲目 ID 合并；401/403 或其他非 404 错误时标记 `LyricsUnavailable` 且不写入歌词缓存，不影响基础元数据（UPC 回退仍 404 时视作空歌词并缓存 10 分钟）。
-4. `media.Match` 过滤专辑中的音乐视频，按列表当前位置配对。取消勾选保留槽位，排序或拖动会改变配对。假设本地有三个文件，专辑有两首歌，取消勾选首行后，第二行仍对应第二首，第三行不参与写入。
-5. 预览和写入共用 `media.Values`、`media.Filename` 和 `Lyrics.Render`。内嵌歌词仅应用字形替换并保持纯文本原文；外置歌词格式（LRC、TTML 或全部同时导出两种格式）、TTML 与 LRC 共用的时间轴模式（逐字/逐行，无逐字数据时自动回退逐行）、翻译语言、附加行（无/翻译/音译/翻译和音译）与字形替换开关均由「歌词设置」弹窗控制：LRC 按选项生成对应行并沿用 API 返回的时间戳精度；TTML 导出前执行 5 项时间轴与结构校验（不通过则跳过写出 `.ttml`，选「全部」时仍正常写出 `.lrc`），通过后在保留原始 XML 命名空间与结构的前提下，按开关原地替换 `<body>` 正文及根节点 `xml:lang`，并按附加行与目标语言筛选 `<iTunesMetadata>` 中的翻译与音译轨道。导入、获取、调整顺序和预览均不修改媒体文件。
+### 状态放在哪里
 
-进程将最近一次专辑元数据缓存（键：专辑 ID、目标区、元数据语言；英文制作人员降级时不写入）与歌词缓存（键：专辑 ID、订阅令牌、翻译语言、时间轴模式；歌词失败时不写入）分离维护，有效期均为 10 分钟；歌词获取失败不连累元数据缓存，同一专辑补充勾选「下载歌词」或切换翻译语言、时间轴模式后仅补拉歌词并生成新的不可变专辑对象。新专辑请求淘汰旧缓存，旧请求晚到时不能覆盖新结果。切换区域或元数据语言会清除原预览，编辑链接不清除当前预览而在下次获取元数据后直接覆盖；预览阶段按不大于 640px 边长拉取缩略封面并解码显示（同专辑切换歌词开关复用缩略图），确认写入且勾选封面时再按接口返回的原始宽高下载原图，同一批次复用下载内容。
-
-## 写入与故障处理
-
-[写入管道](../internal/media/writer.go) 在确认前检查目标冲突，执行时根据当前文件状态重新检查。选择「不再提醒」只跳过确认弹窗。一次写入使用固定的文件顺序、专辑和设置快照。
-
-重命名模板支持 `{title}`、`{artist}`、`{album}`、`{album_artist}`、`{track}`、`{track_total}`、`{disc}` 和 `{disc_total}`。数字占位符支持 `{track:02d}` 等补零格式。缺失的文本字段回退到对应的原标签值。文件名清洗处理非法字符和 Windows 保留名，并保留源扩展名。见 [template.go](../internal/media/template.go)。
-
-Artist、Album Artist 和 Composer 按英文逗号或 `&` 拆分为多值。制作人员共用 `credits` 开关，其中的 `Lyrics` 与 `Lyricist` 角色映射到 `LYRICIST`（多值拆分并去重），歌词正文写入 `LYRICS`；其余与标准标签属性同名的制作人员角色使用 `CREDIT ` 前缀，避免覆盖标准标签。见 [tagger.go](../internal/media/tagger.go)。
-
-| 环节 | 行为 |
-| --- | --- |
-| 路径检查 | [逐分量检查](../internal/media/pathsafe.go) 根目录和源路径，拒绝符号链接及 Windows 重解析点。通过打开的文件句柄核对身份，同时比较大小和修改时间。 |
-| 标签更新 | [标签映射](../internal/media/tagger.go) 只提交已选且有值的字段。清空开关默认关闭。开启后先清除旧封面并使用 TagLib 的清空选项写入标签。 |
-| 文件准备 | 在音频所在目录创建独立临时子目录，通过 `os.Root` 创建副本。TagLib 处理副本前后都检查文件身份。仅导出歌词时保留原音频。 |
-| 发布音频 | 同名写回使用原子替换。改名时通过硬链接排他创建目标，再次复核源文件后移除旧名。若目标已存在或文件系统不支持硬链接，改名失败，保留原文件。 |
-| 外置文件 | 每个目录写入一次 `Cover.jpg`。外置歌词跟随最终音频名，同名歌词直接替换。音频和外置文件各自发布，后续失败不会自动撤销已发布的文件。 |
-| 取消与重试 | 单个后台任务顺序处理曲目。取消时完成当前曲目，待处理项记为已取消，计入跳过数。单首失败后继续处理其余曲目。重试前应检查结果并重新导入变更过的文件。 |
-
-写入结束后，界面重新读取已发布的音频，更新文件路径和标签，释放本批次封面、预览引用与专辑请求缓存。需要再次打标时重新获取元数据。
-
-## 窗口状态
-
-[主视图](../internal/ui/workspace.go) 挂载一次。信号保存交互状态，派生值根据文件队列和专辑生成槽位。后台任务通过 `Window.Update` 在窗口线程提交变更。加载动画只在获取元数据期间挂载。写入弹窗显示实际进度，写入期间点击遮罩不能关闭弹窗。
-
-[更多设置弹窗](../internal/ui/settings.go) 切换系统、浅色或深色外观。MyGo i18n 读取内嵌的 [简体中文](../internal/ui/i18n/zh-CN.json) 和 [英文](../internal/ui/i18n/en-US.json) 文案。版本号取自 `mygo.App.Version()`，只有空值和 `0.0.0` 使用开发版本号。
-
-## 本地数据与隐私
-
-| 用途 | macOS | Windows |
+| 状态 | 所属位置 | 生命周期 |
 | --- | --- | --- |
-| 配置 | `~/Library/Application Support/AM Tagger/config.yaml` | `%AppData%\AM Tagger\config.yaml` |
-| 公开令牌缓存 | `~/Library/Caches/AM Tagger/public.yaml` | `%LocalAppData%\AM Tagger\Cache\public.yaml` |
-| 运行日志 | `~/Library/Logs/AM Tagger/app.log` | `%LocalAppData%\AM Tagger\Logs\app.log` |
+| 用户偏好与订阅令牌 | [`config`](../internal/config/store.go)（`config.yaml`） | 原子保存至本地配置目录，跨会话持久化；文件缺失时写入默认配置 |
+| Apple Music 公开 JWT | [`applemusic.Client`](../internal/applemusic/auth.go)（内存与 `public.yaml`） | 有效期 24 小时；接口返回 HTTP 401 时经 `singleflight` 合并刷新并重试一次 |
+| 订阅归属区、区域英文语言、最近专辑元数据与歌词缓存 | [`applemusic.Client`](../internal/applemusic/client.go) | 进程内受互斥锁与代次（`generation`）围栏保护；元数据与歌词分离缓存（有效期 10 分钟），写入结束后清空 |
+| 文件队列、选中项、预览专辑、缩略封面、槽位派生值与弹窗状态 | [`ui.Model`](../internal/ui/state.go)（MyGo 信号与 `Memo`） | 单窗口内存态；后台结果经 `Window.Update` 提交，切换区域或语言以及写入结束后释放预览 |
+| 写入批次快照、原图封面与执行进度 | [`media.Batch`](../internal/media/writer.go) 与写入协程 | 单次写入独占快照，不受写入期间界面改动影响；结束后释放并重扫已发布文件 |
 
-`config.Directories(base)` 优先使用显式目录，其次读取 `AM_TAGGER_HOME`。指定目录后，配置、缓存和日志分别存入其下的 `config`、`cache` 和 `logs` 子目录。YAML 保存先写临时文件，再替换原文件。
+## 元数据获取与预览
 
-**订阅令牌以明文保存在配置文件中。** 排查问题时不要共享配置文件、令牌或私有响应。自动化测试使用虚构凭据、本地 HTTP 服务和 [静音音频](../testdata/silence.m4a)。
+```mermaid
+flowchart TB
+  Entry{"触发方式"} -->|专辑链接或 ID| Parse["解析专辑 ID 与默认区域"]
+  Entry -->|本地元数据匹配| Match["按严格优先级反查: ITUNESALBUMID -> UPC -> 歌手与专辑名"]
+  Parse --> Cache{"命中元数据或歌词缓存？"}
+  Match --> Cache
+  Cache -->|未命中或部分命中| Fetch["errgroup 并发拉取"]
+  Fetch --> Catalog["目标区目录（曲目顺序、本地化名称与流派）"]
+  Fetch --> Credits["目标区英文目录（制作人员英文角色）"]
+  Fetch --> Account["订阅归属区与默认语言（仅勾选歌词且有令牌时）"]
+  Catalog --> MergeMeta["合并元数据并按代次缓存"]
+  Credits --> MergeMeta
+  MergeMeta --> Lyrics["按需按归属区批量拉取歌词（HTTP 404 时按 UPC 回退）并缓存"]
+  Account --> Lyrics
+  Lyrics --> Ready["组装不可变 Album 与缩略封面"]
+  Cache -->|全部命中| Ready
+  Ready --> Slots["media.Match 过滤音乐视频并按列表顺序逐槽位配对"]
+  Slots --> Preview["只读预览目标文件名、标签字段与歌词渲染结果"]
+```
 
-## 验证边界
+- **鉴权与失败降级**：公开 JWT 从 Apple Music 网页脚本提取并缓存；订阅令牌（`mediaUserToken`）仅用于解析订阅归属区与拉取歌词。订阅令牌缺失、归属区校验失败或歌词请求异常时仅标记歌词不可用，英文目录拉取失败时仅省略制作人员，均不阻断基础元数据与封面预览。
+- **缓存分离与代次围栏**：元数据缓存与歌词缓存按独立键维护，同一专辑补拉歌词或切换歌词语言、时间轴模式时复用元数据缓存；降级结果不写入对应缓存。新请求推进单调递增的 `generation`，防止迟到响应覆盖新结果。
+- **本地反查与槽位配对**：本地匹配按 `ITUNESALBUMID` → `UPC` → 歌手与专辑名搜索的顺序严格互斥执行，不跨级回退；通过 UPC 命中的目录直接进入后续合并流程。`media.Match` 跳过音乐视频后按文件列表顺序配对，排序或拖拽会改变配对关系，取消勾选仅保留原槽位而不顺延后续曲目。
+- **预览与写入共用规则**：预览与写入共用 `media.Values`、`media.Filename` 与 `Lyrics.Render`。预览阶段仅加载缩略封面（同一专辑切换歌词选项时复用），确认写入且勾选封面时才下载原图并在批内复用。
 
-[测试与检查](DEVELOPMENT.md#测试与检查) 覆盖单元测试、竞态检查、三组目标平台的 Go 静态检查和 MyGo 信号检查。
+## 写入管道与故障处理
 
-| 变更范围 | 回归用例入口 |
-| --- | --- |
-| 令牌探针、订阅降级、多区域合并、歌词转换、本地元数据匹配 | [client_test.go](../internal/applemusic/client_test.go)、[match_test.go](../internal/applemusic/match_test.go) |
-| 排序配对、标签读写、冲突与路径拦截、取消 | [媒体测试](../internal/media/media_test.go) |
-| 工作区状态、交互与 MyGo 信号 | [状态测试](../internal/ui/state_test.go)、[工作区测试](../internal/ui/workspace_test.go) |
-| 从获取元数据到写入磁盘 | [端到端测试](../internal/ui/integration_test.go) |
+```mermaid
+flowchart TB
+  Preflight["确认弹窗 Preflight 预检冲突、模板与路径安全"] --> Freeze["确认后冻结文件顺序、专辑与设置快照"]
+  Freeze --> Cover["按需下载原图封面（批内复用）"]
+  Cover --> Plan["执行前重新规划并核验冲突、源文件身份与路径安全"]
+  Plan --> Loop["顺序处理已勾选且已配对曲目"]
+  Loop --> Check{"当前曲目预检与实时校验通过？"}
+  Check -->|否| Fail["记为失败，继续下一首"]
+  Check -->|是| Stage["在音频所在目录创建隔离临时目录 (os.Root)"]
+  Stage --> Tag["按需复制音频并由 TagLib 写标签与封面（仅导出歌词时跳过）"]
+  Tag --> Publish{"是否重命名？"}
+  Publish -->|同名写回| Replace["原子替换原音频"]
+  Publish -->|改名发布| Link["硬链接排他创建目标，复核源文件后删除旧文件"]
+  Replace --> Sidecar["发布外置 Cover.jpg（每目录一次）与歌词文件"]
+  Link --> Sidecar
+  Sidecar --> Next{"收到取消或仍有待处理项？"}
+  Fail --> Next
+  Next -->|继续| Loop
+  Next -->|已取消| Cancelled["剩余项记为取消并计入跳过"]
+  Next -->|全部结束| Finish["重扫已发布音频、释放预览与缓存并汇总报告"]
+  Cancelled --> Finish
+```
 
-真实 Apple Music 响应、系统文件选择器、GPU 窗口与静置资源占用需在目标设备上验证。
+- **写前校验与隔离暂存**：确认前由 `Preflight` 检查冲突与路径安全，执行时按当前磁盘状态再次核对；勾选「不再提醒」仅跳过确认弹窗，不跳过校验。写入在音频所在目录的私有临时子目录内经 `os.Root` 隔离完成，TagLib 读写副本前后均核验文件身份；仅导出外置歌词时不改写原音频。
+- **排他发布与外置文件**：同名写回通过原子替换完成；改名时通过硬链接排他创建目标，目标已存在或文件系统不支持硬链接时失败并保留原文件。外置 `Cover.jpg` 每个目录仅发布一次，外置歌词跟随最终音频名覆盖同名文件；音频与外置文件独立发布，后续失败不自动回滚已发布文件。
+- **字段、制作人员与模板边界**：仅提交已勾选且有值的字段，开启清空开关时才先移除旧封面与旧标签；制作人员角色映射会避开与标准标签同名的键，防止覆盖标准字段。重命名模板缺失文本字段时回退原标签值，并自动清洗非法字符与 Windows 保留名。
+- **顺序执行与取消收尾**：单个后台协程顺序处理曲目。取消时等待当前曲目完成，未开始项记为取消并计入跳过；单首失败不中断整批任务。写入结束后重扫已发布文件以更新列表路径与标签，同时释放预览引用与请求缓存。
+
+## 业务与安全不变量
+
+- **预览严格只读**：导入扫描、排序、拖拽、拉取元数据与预览均不修改本地媒体文件。
+- **安全写入边界**：未开启「写入前清空全部旧标签」时严禁抹除未勾选字段；音频重命名严禁覆盖已有目标文件；所有路径操作受根目录相对路径约束，逐级路径分量检查并拒绝符号链接与 Windows 重解析点，同时通过文件句柄核对身份、大小与修改时间。
+- **槽位配对契约**：本地文件与专辑非视频曲目按列表顺序逐槽位配对；取消勾选仅跳过当前行写入，不改变后续曲目的配对关系。
+- **凭据与隐私隔离**：配置与公开令牌缓存以明文 YAML 保存在本地数据目录；严禁将真实 `mediaUserToken`、账号信息或私有响应写入日志、错误提示、测试夹具或代码提交。
+- **原生 UI 线程与功耗约束**：主视图仅挂载一次，状态由信号驱动，跨 goroutine 更新经 `Window.Update` 批处理；禁止常驻无限循环动画或高频轮询，避免窗口静置时产生额外负载。
+
+## 能力边界
+
+AM Tagger 面向 macOS 与 Windows 桌面环境，仅处理 `.m4a` 与 `.mp4` 音频（自动排除 `Cover.mp4`），所有标签写入、重命名以及外置封面与歌词导出均在音频所在目录就地完成。单曲与音乐视频独立打标、动态封面、无头命令行模式及在线自动更新暂未提供。
