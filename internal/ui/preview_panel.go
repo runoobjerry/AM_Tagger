@@ -9,19 +9,11 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"am-tagger/internal/applemusic"
 	"am-tagger/internal/config"
 	"am-tagger/internal/media"
 	"am-tagger/internal/ui/kit"
 	"am-tagger/internal/ui/lucide"
 )
-
-func (m *Model) toggleText(value bool) string {
-	if value {
-		return m.tr("common.on")
-	}
-	return m.tr("common.off")
-}
 
 type previewMode uint8
 
@@ -101,19 +93,19 @@ func (m *Model) preview() {
 						if format == config.LyricsFormatBoth {
 							format = previewFmt.Get()
 						}
-						lang := config.ResolveLyricsLocale(m.LyricsLocale.Get(), m.Locale.Get())
-						text := slot.Track.Lyrics.Render(applemusic.LyricsRenderOptions{
-							Format:     format,
-							Syllable:   m.LyricsSyllable.Get(),
-							Extra:      m.LyricsExtra.Get(),
-							Replace:    m.LyricsReplace.Get(),
-							TargetLang: lang,
-						})
+						opts := media.LyricsRenderOptions(config.LyricsSettings{
+							Format:   m.Format.Get(),
+							Syllable: m.LyricsSyllable.Get(),
+							Locale:   config.ResolveLyricsLocale(m.LyricsLocale.Get(), m.Locale.Get()),
+							Extra:    m.LyricsExtra.Get(),
+							Replace:  m.LyricsReplace.Get(),
+						}, format)
+						text := slot.Track.Lyrics.Render(opts)
 						if text == "" {
 							return m.tr("preview.noLyrics")
 						}
 						return text
-					}).Style(s.Width(s.Fill), s.LineHeight(1.65), s.Padding(12), s.Background(kit.FillTertiary), s.Radius(10))
+					}).Style(s.Width(s.Fill), s.LineHeight(1.65), s.Padding(12), s.Background(kit.FillTertiary), s.Radius(kit.Radius))
 					return
 				}
 
@@ -149,13 +141,13 @@ func (m *Model) preview() {
 						return fmt.Sprintf("%d × %d", a.Artwork.Width, a.Artwork.Height)
 					}
 					return ""
-				}, "cover", func() {
+				}, config.FieldCover, func() {
 					ui.Show(func() bool { return m.Cover.Get() != nil }, func() {
-						ui.Image(func() ui.ImageSource { return m.Cover.Get() }).Style(s.Size(68), s.Radius(kit.Radius)).OnClick(func() { m.Dialog.Set("cover") })
+						ui.Image(func() ui.ImageSource { return m.Cover.Get() }).Style(s.Size(68), s.Radius(kit.Radius)).OnClick(func() { m.Dialog.Set(dialogCover) })
 					})
 				})
 				for _, key := range config.Fields {
-					if key == "cover" || key == "lyrics" || key == "credits" {
+					if key == config.FieldCover || key == config.FieldLyrics || key == config.FieldCredits {
 						continue
 					}
 					fieldVal := ui.NewMemo(func() string {
@@ -190,7 +182,7 @@ func (m *Model) preview() {
 					val := ui.NewMemo(func() string {
 						return creditsMap.Get()[roleKey]
 					})
-					entry(roleKey, val.Get, "credits", nil)
+					entry(roleKey, val.Get, config.FieldCredits, nil)
 				})
 			})
 		})

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"am-tagger/internal/applemusic"
@@ -24,7 +25,7 @@ type Batch struct {
 }
 
 func (b Batch) NeedsCover() bool {
-	return b.Options.Fields["cover"] && len(b.Cover) == 0 && b.Album != nil && b.Album.Artwork.URL != ""
+	return b.Options.Fields[config.FieldCover] && len(b.Cover) == 0 && b.Album != nil && b.Album.Artwork.URL != ""
 }
 
 type Result struct {
@@ -118,7 +119,7 @@ func (b Batch) plan() []job {
 			seen[key] = i
 		}
 		if j.err == nil {
-			j.err = j.check((b.Options.Fields["cover"] && len(b.Cover) > 0) || b.NeedsCover())
+			j.err = j.check((b.Options.Fields[config.FieldCover] && len(b.Cover) > 0) || b.NeedsCover())
 		}
 	}
 	return jobs
@@ -215,13 +216,34 @@ func (b Batch) Write(ctx context.Context, progress func(Progress)) Report {
 	return report
 }
 
+// Refresh rescans published audio files and returns the updated file list.
+// If rescanning a published file fails, its path is updated while its stale file identity is cleared.
+func (b Batch) Refresh(r Report) []File {
+	files := slices.Clone(b.Files)
+	for i, item := range r.Items {
+		if i >= len(files) || !item.Published {
+			continue
+		}
+		path := filepath.Join(filepath.Dir(item.Source), item.Target)
+		refreshed, err := Scan([]string{path})
+		if err == nil && len(refreshed) == 1 {
+			files[i] = refreshed[0]
+		} else {
+			files[i].Path = path
+			files[i].Checked = false
+			files[i].info = nil
+		}
+	}
+	return files
+}
+
 var errNoChanges = errors.New("no changes")
 
 //nolint:gocyclo // atomic copy, tag write, identity verification, and publish steps stay sequential in one pipeline
 func (b Batch) write(j job, covered map[string]bool) (bool, error) {
 	dir, old := filepath.Dir(j.File.Path), filepath.Base(j.File.Path)
 	var cover []byte
-	if b.Options.Fields["cover"] {
+	if b.Options.Fields[config.FieldCover] {
 		cover = b.Cover
 	}
 	needCover := len(cover) > 0 && !covered[dir]
@@ -258,9 +280,7 @@ func (b Batch) write(j job, covered map[string]bool) (bool, error) {
 		sidecars = append(sidecars, "Cover.jpg")
 	}
 	for _, lf := range j.lyrics {
-		opts := b.lyricsRenderOptions()
-		opts.Format = lf.format
-		data := j.Track.Lyrics.Render(opts)
+		data := j.Track.Lyrics.Render(LyricsRenderOptions(b.Lyrics, lf.format))
 		name := lf.name
 		defer func() { _ = stage.Remove(name) }()
 		if err = stage.WriteFile(name, []byte(data), 0o644); err != nil {

@@ -59,8 +59,8 @@ func (m *Model) View() {
 	})
 	m.feedback(ctx)
 	ui.Watch(m.Dialog.Get, func(current, last string) {
-		if (last == "settings") != (current == "settings") {
-			m.Storefront.Set("-")
+		if (last == dialogSettings) != (current == dialogSettings) {
+			m.Storefront.Set(storefrontIdle)
 		}
 	})
 	vibrancy := ctx.Vibrancy()
@@ -122,7 +122,7 @@ func (m *Model) workspace() {
 			writeDisabled := func() bool { return m.Count() == 0 || m.Importing.Get() || m.busy() }
 			kit.ButtonGroup(true,
 				kit.GroupItem(writeLabel, lucide.Save(), m.RequestWrite).Disabled(writeDisabled),
-				kit.GroupIcon(m.tr("toolbar.editFields"), lucide.Tags(), func() { m.Dialog.Set("fields") }),
+				kit.GroupIcon(m.tr("toolbar.editFields"), lucide.Tags(), func() { m.Dialog.Set(dialogFields) }),
 			)
 		})
 		ui.Row().Style(kit.Row, s.Gap(12), s.Width(s.Fill)).Children(func() {
@@ -137,7 +137,7 @@ func (m *Model) workspace() {
 			kit.Separator()
 			ui.Row().Style(kit.Row, s.Gap(2)).Children(func() {
 				kit.Checkbox(m.Rename, m.tr("toolbar.rename")).OnChange(m.save)
-				kit.IconButton(m.tr("toolbar.template"), lucide.SlidersHorizontal(), func() { m.Dialog.Set("template") })
+				kit.IconButton(m.tr("toolbar.template"), lucide.SlidersHorizontal(), func() { m.Dialog.Set(dialogTemplate) })
 			})
 			kit.Separator()
 			ui.Row().Style(kit.Row, s.Gap(2)).Children(func() {
@@ -145,10 +145,10 @@ func (m *Model) workspace() {
 					kit.Checkbox(m.Download, m.tr("toolbar.download")).OnChange(m.save)
 					ui.Icon(lucide.Info()).Style(s.Size(15), kit.ToneTertiary, s.NoShrink(true)).Tooltip(m.tr("toolbar.downloadTokenHint"))
 				})
-				kit.IconButton(m.tr("toolbar.lyricsSettings"), lucide.SlidersHorizontal(), func() { m.Dialog.Set("lyrics") })
+				kit.IconButton(m.tr("toolbar.lyricsSettings"), lucide.SlidersHorizontal(), func() { m.Dialog.Set(dialogLyrics) })
 			})
 			ui.Box().Style(kit.Grow)
-			kit.IconButton(m.tr("toolbar.settings"), lucide.Settings(), func() { m.Dialog.Set("settings") })
+			kit.IconButton(m.tr("toolbar.settings"), lucide.Settings(), func() { m.Dialog.Set(dialogSettings) })
 		})
 	})
 	ui.Row().Style(kit.Grow, s.Width(s.Fill), s.Gap(12)).Children(func() {

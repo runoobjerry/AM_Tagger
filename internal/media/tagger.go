@@ -10,23 +10,24 @@ import (
 	"go.senan.xyz/taglib"
 
 	"am-tagger/internal/applemusic"
+	"am-tagger/internal/config"
 )
 
 func Values(a *applemusic.Album, t *applemusic.Track) map[string]string {
 	return map[string]string{
-		"title":        t.Title,
-		"artist":       t.Artist,
-		"album":        a.Name,
-		"album_artist": a.Artist,
-		"genre":        t.Genre,
-		"composer":     t.Composer,
-		"date":         cmp.Or(t.Date, a.Date),
-		"track":        fmt.Sprintf("%d/%d", t.Number, t.Total),
-		"disc":         fmt.Sprintf("%d/%d", t.Disc, t.Discs),
-		"isrc":         t.ISRC,
-		"upc":          a.UPC,
-		"label":        a.Label,
-		"copyright":    a.Copyright,
+		config.FieldTitle:       t.Title,
+		config.FieldArtist:      t.Artist,
+		config.FieldAlbum:       a.Name,
+		config.FieldAlbumArtist: a.Artist,
+		config.FieldGenre:       t.Genre,
+		config.FieldComposer:    t.Composer,
+		config.FieldDate:        cmp.Or(t.Date, a.Date),
+		config.FieldTrack:       fmt.Sprintf("%d/%d", t.Number, t.Total),
+		config.FieldDisc:        fmt.Sprintf("%d/%d", t.Disc, t.Discs),
+		config.FieldISRC:        t.ISRC,
+		config.FieldUPC:         a.UPC,
+		config.FieldLabel:       a.Label,
+		config.FieldCopyright:   a.Copyright,
 	}
 }
 
@@ -40,39 +41,39 @@ func names(s string) []string {
 	return values
 }
 
-func (b Batch) lyricsRenderOptions() applemusic.LyricsRenderOptions {
+func LyricsRenderOptions(s config.LyricsSettings, formatOverride string) applemusic.LyricsRenderOptions {
 	return applemusic.LyricsRenderOptions{
-		Format:     b.Lyrics.Format,
-		Syllable:   b.Lyrics.Syllable,
-		Extra:      b.Lyrics.Extra,
-		Replace:    b.Lyrics.Replace,
-		TargetLang: b.Lyrics.Locale,
+		Format:     cmp.Or(formatOverride, s.Format),
+		Syllable:   s.Syllable,
+		Extra:      s.Extra,
+		Replace:    s.Replace,
+		TargetLang: s.Locale,
 	}
 }
 
 func (b Batch) tagsFor(t *applemusic.Track) map[string][]string {
 	tags := map[string][]string{}
 	values := Values(b.Album, t)
-	values["lyrics"] = t.Lyrics.EmbeddedText(b.Lyrics.Replace, b.Lyrics.Locale)
+	values[config.FieldLyrics] = t.Lyrics.EmbeddedText(b.Lyrics.Replace, b.Lyrics.Locale)
 	for field, value := range values {
 		if !b.Options.Fields[field] || value == "" {
 			continue
 		}
 		k := strings.ToUpper(field)
 		switch field {
-		case "track", "disc":
+		case config.FieldTrack, config.FieldDisc:
 			k += "NUMBER"
-		case "album_artist":
+		case config.FieldAlbumArtist:
 			k = "ALBUMARTIST"
 		}
 		switch field {
-		case "artist", "album_artist", "composer":
+		case config.FieldArtist, config.FieldAlbumArtist, config.FieldComposer:
 			tags[k] = names(value)
 		default:
 			tags[k] = []string{value}
 		}
 	}
-	if b.Options.Fields["credits"] {
+	if b.Options.Fields[config.FieldCredits] {
 		for _, role := range slices.Sorted(maps.Keys(t.Credits)) {
 			key := strings.ToUpper(strings.Join(strings.Fields(role), " "))
 			if strings.ContainsRune(key, 0) {

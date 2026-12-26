@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"go.senan.xyz/taglib"
 
 	"am-tagger/internal/applemusic"
+	"am-tagger/internal/config"
 )
 
 type File struct {
@@ -31,6 +33,13 @@ func Scan(paths []string) ([]File, error) {
 	var files []File
 	var failures []error
 	seen := map[string]bool{}
+	seenKey := func(p string) string {
+		p = filepath.Clean(p)
+		if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+			return strings.ToLower(p)
+		}
+		return p
+	}
 	for _, path := range paths {
 		path, err := filepath.Abs(path)
 		if err != nil {
@@ -44,7 +53,8 @@ func Scan(paths []string) ([]File, error) {
 			if d.IsDir() {
 				return nil
 			}
-			if !supported(p) || seen[p] {
+			key := seenKey(p)
+			if !supported(p) || seen[key] {
 				return nil
 			}
 			if p == path {
@@ -55,7 +65,7 @@ func Scan(paths []string) ([]File, error) {
 				failures = append(failures, fmt.Errorf("%s: %w", p, err))
 				return nil
 			}
-			seen[p] = true
+			seen[key] = true
 			files = append(files, f)
 			return nil
 		})
@@ -63,7 +73,7 @@ func Scan(paths []string) ([]File, error) {
 			failures = append(failures, err)
 		}
 	}
-	Sort(files, "filename", false)
+	Sort(files, config.ColumnFilename, false)
 	return files, errors.Join(failures...)
 }
 
@@ -89,19 +99,19 @@ func read(root, path string) (File, error) {
 	track, tracks, _ := strings.Cut(get("TRACKNUMBER"), "/")
 	disc, discs, _ := strings.Cut(get("DISCNUMBER"), "/")
 	return File{root, path, true, map[string]string{
-		"filename":        filepath.Base(path),
-		"title":           get("TITLE"),
-		"artist":          get("ARTIST"),
-		"album":           get("ALBUM"),
-		"album_artist":    get("ALBUMARTIST"),
-		"genre":           get("GENRE"),
-		"year":            year,
-		"track":           track,
-		"track_total":     tracks,
-		"disc":            disc,
-		"disc_total":      discs,
-		"upc":             first("UPC"),
-		"itunes_album_id": first("ITUNESALBUMID"),
+		config.ColumnFilename:     filepath.Base(path),
+		config.FieldTitle:         get("TITLE"),
+		config.FieldArtist:        get("ARTIST"),
+		config.FieldAlbum:         get("ALBUM"),
+		config.FieldAlbumArtist:   get("ALBUMARTIST"),
+		config.FieldGenre:         get("GENRE"),
+		config.ColumnYear:         year,
+		config.FieldTrack:         track,
+		config.ColumnTrackTotal:   tracks,
+		config.FieldDisc:          disc,
+		config.ColumnDiscTotal:    discs,
+		config.FieldUPC:           first("UPC"),
+		config.FieldITunesAlbumID: first("ITUNESALBUMID"),
 	}, info}, nil
 }
 
@@ -143,9 +153,9 @@ func Sort(files []File, key string, desc bool) {
 			return cmp.Compare(x, y)
 		}
 		switch key {
-		case "track":
-			return cmp.Or(number("disc"), number(key))
-		case "disc", "track_total", "disc_total", "year":
+		case config.FieldTrack:
+			return cmp.Or(number(config.FieldDisc), number(key))
+		case config.FieldDisc, config.ColumnTrackTotal, config.ColumnDiscTotal, config.ColumnYear:
 			return number(key)
 		default:
 			return natural(a.Values[key], b.Values[key])

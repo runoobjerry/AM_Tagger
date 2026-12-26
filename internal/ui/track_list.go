@@ -81,9 +81,9 @@ var (
 
 func columnWidth(key string) float32 {
 	switch key {
-	case "filename":
+	case config.ColumnFilename:
 		return 190
-	case "title", "artist", "album", "album_artist":
+	case config.FieldTitle, config.FieldArtist, config.FieldAlbum, config.FieldAlbumArtist:
 		return 146
 	}
 	return 110
@@ -91,9 +91,9 @@ func columnWidth(key string) float32 {
 
 func columnCellStyle(key string) s.Attr {
 	switch key {
-	case "filename":
+	case config.ColumnFilename:
 		return trackCellWide
-	case "title", "artist", "album", "album_artist":
+	case config.FieldTitle, config.FieldArtist, config.FieldAlbum, config.FieldAlbumArtist:
 		return trackCellMedium
 	}
 	return trackCellNarrow
@@ -117,19 +117,6 @@ func (m *Model) rows() {
 		}
 		return idx
 	}, nil)
-	audioTracks := ui.NewMemo(func() int {
-		a := m.Album.Get()
-		if a == nil {
-			return -1
-		}
-		n := 0
-		for _, tr := range a.Tracks {
-			if !tr.Video {
-				n++
-			}
-		}
-		return n
-	})
 	selected := ui.NewSelector(m.Selected)
 	allState := ui.NewMemo(func() ui.CheckState {
 		files := m.Files.Get()
@@ -213,8 +200,11 @@ func (m *Model) rows() {
 					if i < 0 {
 						return ""
 					}
-					if n := audioTracks.Get(); n >= 0 && i >= n {
-						return "--"
+					if m.Album.Get() != nil {
+						slots := m.Slots.Get()
+						if i >= len(slots) || slots[i].Track == nil {
+							return "--"
+						}
 					}
 					return strconv.Itoa(i + 1)
 				})
@@ -224,7 +214,7 @@ func (m *Model) rows() {
 					if i < 0 || i >= len(files) {
 						return ""
 					}
-					return files[i].Values["filename"]
+					return files[i].Values[config.ColumnFilename]
 				})
 				check := ui.NewSignal(false)
 				ui.Watch(rowChecked.Get, func(v, _ bool) { check.Set(v) })
@@ -243,7 +233,7 @@ func (m *Model) rows() {
 						for _, k := range config.Columns {
 							ui.Show(m.Columns[k], func() {
 								val := filename
-								if k != "filename" {
+								if k != config.ColumnFilename {
 									val = ui.NewMemo(func() string {
 										i := rowIdx.Get()
 										files := m.Files.Get()
@@ -253,8 +243,8 @@ func (m *Model) rows() {
 										return files[i].Values[k]
 									})
 								}
-								el := ui.Text(val).Style(columnCellStyle(k), kit.TextEllipsis, s.When(k == "filename", kit.TextMedium))
-								if k == "filename" {
+								el := ui.Text(val).Style(columnCellStyle(k), kit.TextEllipsis, s.When(k == config.ColumnFilename, kit.TextMedium))
+								if k == config.ColumnFilename {
 									el.Tooltip(path)
 								} else {
 									el.Tooltip(val)

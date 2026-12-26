@@ -1,20 +1,31 @@
 package ui
 
 import (
-	"cmp"
 	"context"
-	"errors"
 	"path/filepath"
-	"runtime/debug"
 	"slices"
-	"strings"
-	"time"
+	"sync/atomic"
 
 	"github.com/egoist/mygo/ui"
 
 	"am-tagger/internal/applemusic"
 	"am-tagger/internal/config"
 	"am-tagger/internal/media"
+)
+
+const (
+	dialogNone     = ""
+	dialogSettings = "settings"
+	dialogFields   = "fields"
+	dialogTemplate = "template"
+	dialogLyrics   = "lyrics"
+	dialogConfirm  = "confirm"
+	dialogWrite    = "write"
+	dialogCover    = "cover"
+
+	storefrontIdle    = "-"
+	storefrontErr     = "!"
+	storefrontInvalid = ""
 )
 
 type Toast struct {
@@ -47,15 +58,17 @@ type Model struct {
 	Notice                                *ui.Signal[*Toast]
 	Dialog                                *ui.Signal[string]
 	Writing                               *ui.Signal[bool]
+	PreflightIssues                       *ui.Signal[[]media.Result]
 	Progress                              *ui.Signal[media.Progress]
 	Report                                *ui.Signal[*media.Report]
+	preflightGen                          atomic.Uint64
 	cancel                                context.CancelFunc
 }
 
 func New(s config.Settings, path, version string, c *applemusic.Client, update func(func())) *Model {
 	m := &Model{
-		Checking:       ui.NewSignal(false),
-		Storefront:     ui.NewSignal("-"),
+		Checking:        ui.NewSignal(false),
+		Storefront:      ui.NewSignal(storefrontIdle),
 		update:         update,
 		fetch:          c.Fetch,
 		match:          c.Match,
@@ -91,11 +104,12 @@ func New(s config.Settings, path, version string, c *applemusic.Client, update f
 		Preview:        ui.NewSignal(true),
 		Fetching:       ui.NewSignal(false),
 		Importing:      ui.NewSignal(false),
-		Notice:         ui.NewSignal[*Toast](nil),
-		Dialog:         ui.NewSignal(""),
-		Writing:        ui.NewSignal(false),
-		Progress:       ui.NewSignal(media.Progress{}),
-		Report:         ui.NewSignal[*media.Report](nil),
+		Notice:          ui.NewSignal[*Toast](nil),
+		Dialog:          ui.NewSignal(dialogNone),
+		Writing:         ui.NewSignal(false),
+		PreflightIssues: ui.NewSignalFunc([]media.Result(nil), func(_, _ []media.Result) bool { return false }),
+		Progress:        ui.NewSignal(media.Progress{}),
+		Report:          ui.NewSignal[*media.Report](nil),
 	}
 	for _, k := range config.Fields {
 		m.Fields[k] = ui.NewSignal(s.Write.Fields[k])
@@ -151,7 +165,7 @@ func (m *Model) save() {
 }
 
 func (m *Model) Import(paths []string) {
-	if m.Importing.Peek() || m.Writing.Peek() || m.Dialog.Peek() != "" || len(paths) == 0 {
+	if m.Importing.Peek() || m.Writing.Peek() || m.Dialog.Peek() != dialogNone || len(paths) == 0 {
 		return
 	}
 	m.Importing.Set(true)
@@ -293,242 +307,10 @@ func (m *Model) release() {
 	m.Album.Set(nil)
 }
 
-func (m *Model) fetchRequest() applemusic.Request {
-	return applemusic.Request{
-		URL:            m.URL.Peek(),
-		Region:         m.Region.Peek(),
-		Locale:         m.Locale.Peek(),
-		LyricsLocale:   m.LyricsLocale.Peek(),
-		User:           m.User.Peek(),
-		Lyrics:         m.Download.Peek(),
-		LyricsSyllable: m.LyricsSyllable.Peek(),
-	}
-}
-
 func (m *Model) busy() bool {
 	return m.Checking.Get() || m.Fetching.Get() || m.Writing.Get()
 }
 
 func (m *Model) busyPeek() bool {
 	return m.Checking.Peek() || m.Fetching.Peek() || m.Writing.Peek()
-}
-
-func (m *Model) Fetch() {
-	if m.busyPeek() {
-		return
-	}
-	r := m.fetchRequest()
-	m.runFetch(r.Lyrics, false, func(ctx context.Context) (*applemusic.Album, error) {
-		return m.fetch(ctx, r)
-	})
-}
-
-func (m *Model) MatchLocal() {
-	if m.busyPeek() || m.Importing.Peek() {
-		return
-	}
-	files := m.Files.Peek()
-	if len(files) == 0 {
-		return
-	}
-	target := files[0]
-	if selected := m.Selected.Peek(); selected != "" {
-		for _, f := range files {
-			if f.Path == selected {
-				target = f
-				break
-			}
-		}
-	}
-	query := applemusic.MatchQuery{
-		AlbumID:    target.Values["itunes_album_id"],
-		UPC:        target.Values["upc"],
-		Artist:     cmp.Or(strings.TrimSpace(target.Values["album_artist"]), strings.TrimSpace(target.Values["artist"])),
-		Album:      target.Values["album"],
-		TrackCount: len(files),
-	}
-	r := m.fetchRequest()
-	m.runFetch(r.Lyrics, true, func(ctx context.Context) (*applemusic.Album, error) {
-		return m.match(ctx, r, query)
-	})
-}
-
-func (m *Model) runFetch(wantLyrics, fillURL bool, load func(context.Context) (*applemusic.Album, error)) {
-	var prevID, prevArt string
-	var thumbnail *ui.Bitmap
-	if prev, thumb := m.Album.Peek(), m.Cover.Peek(); prev != nil && thumb != nil {
-		prevID, prevArt = prev.ID, prev.Artwork.URL
-		thumbnail = thumb
-	}
-	m.Fetching.Set(true)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-		defer cancel()
-		a, err := load(ctx)
-		var img *ui.Bitmap
-		var coverErr error
-		reused := err == nil && thumbnail != nil && a.ID == prevID && a.Artwork.URL == prevArt
-		if reused {
-			img = thumbnail
-		} else if err == nil {
-			thumbnail = nil
-			data, err := m.cover(ctx, a.Artwork, 640)
-			coverErr = err
-			if len(data) > 0 {
-				img, coverErr = ui.DecodeBitmapScaled(data, 640)
-				if coverErr != nil {
-					img = nil
-				}
-			}
-		}
-		m.update(func() {
-			m.Fetching.Set(false)
-			if err != nil {
-				key := "toast.requestError"
-				switch {
-				case errors.Is(err, applemusic.ErrLink):
-					key = "toast.linkError"
-				case errors.Is(err, applemusic.ErrAuth):
-					key = "toast.authError"
-				case errors.Is(err, applemusic.ErrMatchNotFound):
-					key = "toast.matchError"
-				}
-				m.Notice.Set(&Toast{Key: key})
-				return
-			}
-			if fillURL && a.ID != "" {
-				m.URL.Set(a.ID)
-			}
-			m.Album.Set(a)
-			m.Cover.Set(img)
-			key := "toast.fetched"
-			if wantLyrics {
-				if a.LyricsUnavailable {
-					key = "toast.lyricsError"
-				} else {
-					key = "toast.fetchedWithLyrics"
-				}
-			}
-			if a.CreditsUnavailable {
-				key = "toast.creditsError"
-			}
-			if coverErr != nil {
-				key = "toast.coverError"
-			}
-			m.Notice.Set(&Toast{Key: key, Detail: strings.Join([]string{a.ID, a.Name, a.Artist}, " · ")})
-		})
-		if err == nil && !reused {
-			debug.FreeOSMemory()
-		}
-	}()
-}
-
-func (m *Model) batch() media.Batch {
-	s := m.snapshot()
-	s.Lyrics.Locale = s.EffectiveLyricsLocale()
-	return media.Batch{
-		Files:   m.Files.Peek(),
-		Album:   m.Album.Peek(),
-		Options: s.Write,
-		Lyrics:  s.Lyrics,
-	}
-}
-
-func (m *Model) RequestWrite() {
-	if m.busyPeek() || m.Importing.Peek() || m.Count() == 0 {
-		return
-	}
-	if m.SkipConfirm.Peek() {
-		m.Confirm(false)
-	} else {
-		m.Dialog.Set("confirm")
-	}
-}
-
-func (m *Model) Confirm(skip bool) {
-	if m.Writing.Peek() || m.Count() == 0 {
-		return
-	}
-	if skip {
-		m.SkipConfirm.Set(true)
-		m.save()
-	}
-	b := m.batch()
-	ctx, cancel := context.WithCancel(context.Background())
-	m.cancel = cancel
-	m.Progress.Set(media.Progress{Total: len(b.Files)})
-	m.Report.Set(nil)
-	m.Writing.Set(true)
-	m.Dialog.Set("write")
-	go func() {
-		defer cancel()
-		if b.NeedsCover() {
-			cover, err := m.cover(ctx, b.Album.Artwork, 0)
-			if err != nil {
-				m.update(func() {
-					m.cancel = nil
-					m.Writing.Set(false)
-					m.Dialog.Set("")
-					if !errors.Is(err, context.Canceled) {
-						m.Notice.Set(&Toast{Key: "toast.writeCoverError"})
-					}
-				})
-				return
-			}
-			b.Cover = cover
-		}
-		r := b.Write(ctx, func(p media.Progress) { m.update(func() { m.Progress.Set(p) }) })
-		b.Cover = nil
-		files := slices.Clone(b.Files)
-		for i, item := range r.Items {
-			if !item.Published {
-				continue
-			}
-			path := filepath.Join(filepath.Dir(item.Source), item.Target)
-			refreshed, err := media.Scan([]string{path})
-			if err == nil && len(refreshed) == 1 {
-				files[i] = refreshed[0]
-			} else {
-				files[i].Path = path
-				files[i].Checked = false
-			}
-		}
-		m.update(func() {
-			for i, f := range b.Files {
-				if m.Selected.Peek() == f.Path {
-					m.Selected.Set(files[i].Path)
-					break
-				}
-			}
-			m.Files.Set(files)
-			m.release()
-			if m.clearCache != nil {
-				m.clearCache()
-			}
-			m.cancel = nil
-			m.Report.Set(&r)
-			m.Writing.Set(false)
-			if r.Failed == 0 {
-				m.Dialog.Set("")
-				key := "toast.writeDone"
-				if r.Skipped > 0 {
-					key = "toast.writeDoneSkipped"
-				}
-				m.Notice.Set(&Toast{
-					Key: key,
-					Args: map[string]any{
-						"success": r.Success,
-						"skipped": r.Skipped,
-					},
-				})
-			}
-		})
-		debug.FreeOSMemory()
-	}()
-}
-
-func (m *Model) Cancel() {
-	if m.cancel != nil {
-		m.cancel()
-	}
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"am-tagger/internal/applemusic"
+	"am-tagger/internal/config"
 )
 
 var (
@@ -21,8 +22,18 @@ var (
 
 func Filename(template string, a *applemusic.Album, s Slot) (string, error) {
 	t := s.Track
-	strs := map[string]string{"title": t.Title, "artist": t.Artist, "album": a.Name, "album_artist": a.Artist}
-	nums := map[string]int{"track": t.Number, "disc": t.Disc, "track_total": t.Total, "disc_total": t.Discs}
+	strs := map[string]string{
+		config.FieldTitle:       t.Title,
+		config.FieldArtist:      t.Artist,
+		config.FieldAlbum:       a.Name,
+		config.FieldAlbumArtist: a.Artist,
+	}
+	nums := map[string]int{
+		config.FieldTrack:       t.Number,
+		config.FieldDisc:        t.Disc,
+		config.ColumnTrackTotal: t.Total,
+		config.ColumnDiscTotal:  t.Discs,
+	}
 	old := filepath.Base(s.File.Path)
 	ext := filepath.Ext(old)
 	if strings.ContainsAny(placeholder.ReplaceAllString(template, ""), "{}") {

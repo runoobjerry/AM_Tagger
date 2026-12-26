@@ -196,7 +196,7 @@ func TestNamesAndLyrics(t *testing.T) {
 		must(t, r.Items[0].Err)
 		data, err := os.ReadFile(p)
 		must(t, err)
-		if string(data) != s.Track.Lyrics.Render(b.lyricsRenderOptions()) {
+		if string(data) != s.Track.Lyrics.Render(LyricsRenderOptions(b.Lyrics, "")) {
 			t.Fatal(string(data))
 		}
 		_, err = taglib.ReadTags(filepath.Join(s.File.Root, base+".m4a"))
@@ -474,5 +474,50 @@ func TestUnsupportedLyricsFormatReturnsErrFormat(t *testing.T) {
 	r := b.Write(t.Context(), nil)
 	if r.Failed != 1 || !errors.Is(r.Items[0].Err, ErrFormat) {
 		t.Fatalf("expected ErrFormat from Write, got %+v", r)
+	}
+}
+
+func TestBatchRefreshRescansAndClearsMissingIdentity(t *testing.T) {
+	b := sample(t, "source.m4a")
+	b.Options.Rename = true
+	b.Options.Template = "{track:02d} - {title}"
+	r := b.Write(t.Context(), nil)
+	if r.Success != 1 || !r.Items[0].Published {
+		t.Fatalf("unexpected write report: %+v", r)
+	}
+
+	refreshed := b.Refresh(r)
+	wantPath := filepath.Join(filepath.Dir(b.Files[0].Path), "01 - 春.m4a")
+	if len(refreshed) != 1 || refreshed[0].Path != wantPath || !refreshed[0].Checked || refreshed[0].Values["title"] != "春" {
+		t.Fatalf("unexpected refreshed file: %+v", refreshed)
+	}
+	if err := refreshed[0].check(); err != nil {
+		t.Fatalf("expected refreshed file identity valid, got %v", err)
+	}
+
+	// Simulate published file disappearing before Refresh, then another file appearing at the same path:
+	// Refresh must clear stale identity so check() rejects it with ErrChanged.
+	must(t, os.Remove(wantPath))
+	missing := b.Refresh(r)
+	if len(missing) != 1 || missing[0].Path != wantPath || missing[0].Checked {
+		t.Fatalf("unexpected missing refresh result: %+v", missing)
+	}
+	must(t, os.WriteFile(wantPath, []byte("replaced"), 0o644))
+	if err := missing[0].check(); !errors.Is(err, ErrChanged) {
+		t.Fatalf("expected stale identity cleared (ErrChanged), got %v", err)
+	}
+}
+
+func TestScanDeduplicatesCaseInsensitivePaths(t *testing.T) {
+	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" {
+		t.Skip("case-insensitive deduplication applies to Windows and macOS")
+	}
+	b := sample(t, "Track.m4a")
+	p := b.Files[0].Path
+	alt := filepath.Join(filepath.Dir(p), strings.ToUpper(filepath.Base(p)))
+	files, err := Scan([]string{p, alt})
+	must(t, err)
+	if len(files) != 1 {
+		t.Fatalf("expected 1 deduplicated file, got %d: %+v", len(files), files)
 	}
 }

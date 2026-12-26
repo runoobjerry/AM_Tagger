@@ -349,3 +349,24 @@ func TestWriteCoverDownloadBlocksWrite(t *testing.T) {
 		t.Fatalf("unexpected toast on user cancel: %+v", m.Notice.Peek())
 	}
 }
+
+func TestRequestWritePreflightAsync(t *testing.T) {
+	m, tt, step := mounted(t)
+	tracks(t, m, step)
+	m.Rename.Set(true)
+	m.Template.Set("same")
+	m.RequestWrite()
+	tt.Frame()
+	if m.Dialog.Peek() != "confirm" {
+		t.Fatalf("expected confirm dialog, got %q", m.Dialog.Peek())
+	}
+	step()
+	issues := m.PreflightIssues.Peek()
+	if len(issues) == 0 {
+		t.Fatal("expected async preflight conflict issues")
+	}
+	wantText := filepath.Base(issues[0].Source) + " · " + m.tr("error.conflict")
+	if _, ok := tt.Find(wantText); !ok {
+		t.Fatalf("expected conflict issue %q rendered in confirm dialog", wantText)
+	}
+}

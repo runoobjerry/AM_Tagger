@@ -27,7 +27,7 @@ func (m *Model) Verify(token string) {
 		m.update(func() {
 			m.Checking.Set(false)
 			if err != nil {
-				m.Storefront.Set("!")
+				m.Storefront.Set(storefrontErr)
 				return
 			}
 			m.Storefront.Set(sf)
@@ -76,11 +76,11 @@ func (m *Model) settings(closeDialog func()) {
 				})
 				ui.Text(func() string {
 					switch sf := m.Storefront.Get(); sf {
-					case "-":
+					case storefrontIdle:
 						return m.tr("settings.tokenHint")
-					case "!":
+					case storefrontErr:
 						return m.tr("settings.validateError")
-					case "":
+					case storefrontInvalid:
 						return m.tr("settings.invalid")
 					default:
 						return m.tr("settings.verified") + " · " + sf
@@ -90,11 +90,11 @@ func (m *Model) settings(closeDialog func()) {
 					kit.ToneSecondary,
 					s.When(func() bool {
 						sf := m.Storefront.Get()
-						return sf != "-" && sf != "!" && sf != ""
+						return sf != storefrontIdle && sf != storefrontErr && sf != storefrontInvalid
 					}, kit.ToneSuccess),
 					s.When(func() bool {
 						sf := m.Storefront.Get()
-						return sf == "!" || sf == ""
+						return sf == storefrontErr || sf == storefrontInvalid
 					}, kit.ToneDanger),
 				)
 			})

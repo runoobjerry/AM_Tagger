@@ -65,11 +65,43 @@ const (
 	LyricsExtraTranslation     = "translation"
 	LyricsExtraTransliteration = "transliteration"
 	LyricsExtraBoth            = "both"
+
+	FieldTitle         = "title"
+	FieldArtist        = "artist"
+	FieldAlbum         = "album"
+	FieldAlbumArtist   = "album_artist"
+	FieldComposer      = "composer"
+	FieldGenre         = "genre"
+	FieldDate          = "date"
+	FieldTrack         = "track"
+	FieldDisc          = "disc"
+	FieldISRC          = "isrc"
+	FieldUPC           = "upc"
+	FieldLabel         = "label"
+	FieldCopyright     = "copyright"
+	FieldCover         = "cover"
+	FieldLyrics        = "lyrics"
+	FieldCredits       = "credits"
+	FieldITunesAlbumID = "itunes_album_id"
+
+	ColumnFilename   = "filename"
+	ColumnYear       = "year"
+	ColumnTrackTotal = "track_total"
+	ColumnDiscTotal  = "disc_total"
 )
 
 var (
-	Fields        = []string{"title", "artist", "album", "album_artist", "composer", "genre", "date", "track", "disc", "isrc", "upc", "label", "copyright", "cover", "lyrics", "credits"}
-	Columns       = []string{"filename", "title", "artist", "album", "album_artist", "genre", "year", "track", "track_total", "disc", "disc_total"}
+	Fields = []string{
+		FieldTitle, FieldArtist, FieldAlbum, FieldAlbumArtist,
+		FieldComposer, FieldGenre, FieldDate, FieldTrack,
+		FieldDisc, FieldISRC, FieldUPC, FieldLabel,
+		FieldCopyright, FieldCover, FieldLyrics, FieldCredits,
+	}
+	Columns = []string{
+		ColumnFilename, FieldTitle, FieldArtist, FieldAlbum,
+		FieldAlbumArtist, FieldGenre, ColumnYear, FieldTrack,
+		ColumnTrackTotal, FieldDisc, ColumnDiscTotal,
+	}
 	Themes        = []string{ThemeSystem, ThemeLight, ThemeDark}
 	LyricsFormats = []string{LyricsFormatLRC, LyricsFormatTTML, LyricsFormatBoth}
 	LyricsExtras  = []string{LyricsExtraNone, LyricsExtraTranslation, LyricsExtraTransliteration, LyricsExtraBoth}

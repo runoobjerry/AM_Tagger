@@ -19,38 +19,38 @@ import (
 func (m *Model) modals() {
 	kit.ModalHost(m.Dialog,
 		kit.ModalSpec{
-			Kind:    "settings",
+			Kind:    dialogSettings,
 			Width:   640,
 			Padding: 20,
 			Gap:     24,
 			Body:    m.settings,
 		},
 		kit.ModalSpec{
-			Kind: "fields",
+			Kind: dialogFields,
 			Body: m.fieldsModal,
 		},
 		kit.ModalSpec{
-			Kind: "template",
+			Kind: dialogTemplate,
 			Body: m.templateModal,
 		},
 		kit.ModalSpec{
-			Kind:    "lyrics",
+			Kind:    dialogLyrics,
 			Width:   640,
 			Padding: 20,
 			Gap:     24,
 			Body:    m.lyricsModal,
 		},
 		kit.ModalSpec{
-			Kind: "confirm",
+			Kind: dialogConfirm,
 			Body: m.confirmModal,
 		},
 		kit.ModalSpec{
-			Kind:     "write",
+			Kind:     dialogWrite,
 			CanClose: func() bool { return !m.Writing.Peek() },
 			Body:     m.writeModal,
 		},
 		kit.ModalSpec{
-			Kind: "cover",
+			Kind: dialogCover,
 			Body: m.coverModal,
 		},
 	)
@@ -71,7 +71,7 @@ func (m *Model) fieldsModal(closeDialog func()) {
 		ui.Row().Style(kit.Row, s.Width(s.Fill)).Children(func() {
 			for _, k := range row {
 				label := m.tr("field." + k)
-				if k == "track" || k == "disc" {
+				if k == config.FieldTrack || k == config.FieldDisc {
 					label += " / " + m.tr("field."+k+"_total")
 				}
 				kit.Checkbox(m.Fields[k], label).Style(kit.Grow, s.Basis(0)).OnChange(m.save)
@@ -79,7 +79,7 @@ func (m *Model) fieldsModal(closeDialog func()) {
 		})
 	}
 	ui.Divider().Style(s.Background(kit.BorderSubtle))
-	ui.Row().Style(kit.Row, s.Width(s.Fill), s.Padding(10), s.Radius(9), s.Background(kit.FillTertiary), s.When(m.Clear, s.Background(kit.Tint))).Children(func() {
+	ui.Row().Style(kit.Row, s.Width(s.Fill), s.Padding(10), s.Radius(kit.Radius), s.Background(kit.FillTertiary), s.When(m.Clear, s.Background(kit.Tint))).Children(func() {
 		kit.Checkbox(m.Clear, m.tr("fields.clear")).OnChange(m.save)
 		ui.Show(m.Clear, func() { ui.Icon(lucide.TriangleAlert()).Style(s.Size(16), kit.ToneDanger) })
 	})
@@ -87,11 +87,10 @@ func (m *Model) fieldsModal(closeDialog func()) {
 
 func (m *Model) templateModal(closeDialog func()) {
 	kit.ModalHeader(lucide.FilePenLine(), m.tr("template.title"), m.tr("common.close"), closeDialog, nil)
-	preset := ui.NewSignal(m.Template.Peek())
 	ui.Text(m.tr("template.preset")).Style(kit.TextCaption, kit.ToneSecondary)
 	// Scope the font to both the trigger and its popup.
 	kit.WithMonospace(func() {
-		kit.Select(preset, media.Presets, nil).Style(s.Width(s.Fill)).OnChange(func() { m.Template.Set(preset.Peek()); m.save() })
+		kit.Select(m.Template, media.Presets, nil).Style(s.Width(s.Fill)).OnChange(m.save)
 	})
 	ui.Text(m.tr("template.format")).Style(kit.TextCaption, kit.ToneSecondary)
 	kit.Input(m.Template, kit.InputProps{
@@ -115,7 +114,7 @@ func (m *Model) templateModal(closeDialog func()) {
 		}
 		return m.tr("preview.waiting")
 	}
-	ui.Row().Style(kit.Row, s.Width(s.Fill), s.Padding(12), s.Radius(10), s.Background(kit.Tint)).Children(func() {
+	ui.Row().Style(kit.Row, s.Width(s.Fill), s.Padding(12), s.Radius(kit.Radius), s.Background(kit.Tint)).Children(func() {
 		ui.Icon(lucide.FileMusic()).Style(s.Size(17), kit.ToneAccent)
 		ui.Text(name).Style(kit.Grow, kit.TextEllipsis).Tooltip(name)
 	})
@@ -172,7 +171,7 @@ func (m *Model) confirmModal(closeDialog func()) {
 	if m.Download.Peek() {
 		lyrics = m.tr("lyrics.format." + m.Format.Peek())
 	}
-	ui.Column().Style(s.Width(s.Fill), s.Padding(14), s.Gap(12), s.Radius(10), s.Background(kit.FillTertiary)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Padding(14), s.Gap(12), s.Radius(kit.Radius), s.Background(kit.FillTertiary)).Children(func() {
 		summary := func(key, value string) {
 			ui.Row().Style(kit.Row, s.Width(s.Fill)).Children(func() {
 				ui.Text(m.tr(key)).Style(kit.TextCaption, kit.ToneSecondary)
@@ -183,13 +182,13 @@ func (m *Model) confirmModal(closeDialog func()) {
 		summary("toolbar.download", lyrics)
 		summary("fields.clear", m.toggleText(m.Clear.Peek()))
 	})
-	if issues := m.batch().Preflight(); len(issues) > 0 {
+	ui.Show(func() bool { return len(m.PreflightIssues.Get()) > 0 }, func() {
 		ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(120), kit.ToneDanger, s.Gap(6)).Children(func() {
-			for _, issue := range issues {
+			for _, issue := range m.PreflightIssues.Peek() {
 				ui.Text(filepath.Base(issue.Source)+" · "+m.tr(reason(issue.Err))).Style(kit.TextEllipsis, s.Width(s.Fill)).Tooltip(issue.Source)
 			}
 		})
-	}
+	})
 	skip := ui.NewSignal(false)
 	ui.Row().Style(kit.Row, s.Width(s.Fill)).Children(func() {
 		kit.Checkbox(skip, m.tr("write.skip"))
@@ -218,7 +217,7 @@ func (m *Model) writeModal(closeDialog func()) {
 			ui.Text(m.tr("write.errorTitle")).Style(kit.TextSubtitle)
 		})
 		ui.Text(m.tr("write.errorDesc")).Style(kit.TextBody, kit.TonePrimary, s.Width(s.Fill))
-		ui.ScrollView().Style(s.Overflow(s.ScrollBoth), s.Width(s.Fill), s.MaxHeight(240), s.Padding(12), s.Gap(8), s.Radius(10), s.Background(kit.FillTertiary), s.BorderWidth(1), s.BorderColor(kit.BorderSubtle)).Children(func() {
+		ui.ScrollView().Style(s.Overflow(s.ScrollBoth), s.Width(s.Fill), s.MaxHeight(240), s.Padding(12), s.Gap(8), s.Radius(kit.Radius), s.Background(kit.FillTertiary), s.BorderWidth(1), s.BorderColor(kit.BorderSubtle)).Children(func() {
 			for _, item := range r.Items {
 				if item.Err == nil {
 					continue
@@ -243,6 +242,13 @@ func (m *Model) coverModal(closeDialog func()) {
 		ui.Image(img).Style(s.Size(500), s.Radius(kit.RadiusLG))
 	}
 	kit.PrimaryButton(m.tr("common.close"), closeDialog).Style(s.AlignSelf(s.End))
+}
+
+func (m *Model) toggleText(value bool) string {
+	if value {
+		return m.tr("common.on")
+	}
+	return m.tr("common.off")
 }
 
 func reason(err error) string {
