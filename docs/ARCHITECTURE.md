@@ -18,6 +18,8 @@ flowchart LR
   UI --> Cfg
   Media --> TagLib["taglib (WASM)"]
   Media --> FS["本地音频目录 (os.Root)"]
+  Media --> AM
+  Media --> Cfg
   AM --> AppleAPI["Apple Music / iTunes API"]
   AM --> CDN["Apple 封面 CDN"]
   AM --> Cfg
