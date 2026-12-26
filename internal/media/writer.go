@@ -16,14 +16,15 @@ import (
 var ErrFormat = errors.New("unsupported lyrics format")
 
 type Batch struct {
-	Files    []File
-	Album    *applemusic.Album
-	Settings config.Settings
-	Cover    []byte
+	Files   []File
+	Album   *applemusic.Album
+	Options config.WriteSettings
+	Lyrics  config.LyricsSettings
+	Cover   []byte
 }
 
 func (b Batch) NeedsCover() bool {
-	return b.Settings.Fields["cover"] && len(b.Cover) == 0 && b.Album != nil && b.Album.Artwork.URL != ""
+	return b.Options.Fields["cover"] && len(b.Cover) == 0 && b.Album != nil && b.Album.Artwork.URL != ""
 }
 
 type Result struct {
@@ -91,14 +92,14 @@ func (b Batch) plan() []job {
 			continue
 		}
 		j.target = filepath.Base(slot.File.Path)
-		if b.Settings.Rename {
-			j.target, j.err = Filename(b.Settings.Template, b.Album, slot)
+		if b.Options.Rename {
+			j.target, j.err = Filename(b.Options.Template, b.Album, slot)
 			if j.err != nil {
 				continue
 			}
 		}
-		if b.Settings.Download {
-			j.lyrics, j.err = planLyrics(b.Settings.Format, j.target, slot.Track.Lyrics)
+		if b.Lyrics.Download {
+			j.lyrics, j.err = planLyrics(b.Lyrics.Format, j.target, slot.Track.Lyrics)
 		}
 		names := make([]string, 0, 1+len(j.lyrics))
 		names = append(names, j.target)
@@ -117,7 +118,7 @@ func (b Batch) plan() []job {
 			seen[key] = i
 		}
 		if j.err == nil {
-			j.err = j.check((b.Settings.Fields["cover"] && len(b.Cover) > 0) || b.NeedsCover())
+			j.err = j.check((b.Options.Fields["cover"] && len(b.Cover) > 0) || b.NeedsCover())
 		}
 	}
 	return jobs
@@ -220,12 +221,12 @@ var errNoChanges = errors.New("no changes")
 func (b Batch) write(j job, covered map[string]bool) (bool, error) {
 	dir, old := filepath.Dir(j.File.Path), filepath.Base(j.File.Path)
 	var cover []byte
-	if b.Settings.Fields["cover"] {
+	if b.Options.Fields["cover"] {
 		cover = b.Cover
 	}
 	needCover := len(cover) > 0 && !covered[dir]
-	tags := tagsFor(b.Album, j.Track, b.Settings)
-	edit := len(tags) > 0 || len(cover) > 0 || b.Settings.Clear
+	tags := b.tagsFor(j.Track)
+	edit := len(tags) > 0 || len(cover) > 0 || b.Options.Clear
 	if !edit && old == j.target && len(j.lyrics) == 0 {
 		return false, errNoChanges
 	}
@@ -257,7 +258,7 @@ func (b Batch) write(j job, covered map[string]bool) (bool, error) {
 		sidecars = append(sidecars, "Cover.jpg")
 	}
 	for _, lf := range j.lyrics {
-		opts := lyricsRenderOptions(b.Settings)
+		opts := b.lyricsRenderOptions()
 		opts.Format = lf.format
 		data := j.Track.Lyrics.Render(opts)
 		name := lf.name
@@ -282,7 +283,7 @@ func (b Batch) write(j job, covered map[string]bool) (bool, error) {
 			return false, err
 		}
 		if edit {
-			if err = writeTags(temp, tags, b.Settings.Clear, cover); err != nil {
+			if err = writeTags(temp, tags, b.Options.Clear, cover); err != nil {
 				return false, err
 			}
 			if err = checkTemp(dir, temp, id); err != nil {

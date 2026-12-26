@@ -97,18 +97,18 @@ func renderTheme(dark bool, album *applemusic.Album, cover *ui.Bitmap, outDir st
 	}
 
 	settings := config.Defaults()
-	settings.Theme = name
-	settings.Language = "zh-CN"
-	settings.Region = "cn"
-	settings.Locale = "zh-Hans-CN"
-	settings.Rename = true
-	settings.Download = true
-	settings.Template = "{track:02d} - {title}"
+	settings.UI.Theme = name
+	settings.UI.Language = "zh-CN"
+	settings.AppleMusic.Region = "cn"
+	settings.AppleMusic.Locale = "zh-Hans-CN"
+	settings.Write.Rename = true
+	settings.Lyrics.Download = true
+	settings.Write.Template = "{track:02d} - {title}"
 	for _, k := range config.Columns {
-		settings.Columns[k] = false
+		settings.UI.Columns[k] = false
 	}
 	for _, k := range []string{"filename", "title", "artist", "album", "genre", "year", "track"} {
-		settings.Columns[k] = true
+		settings.UI.Columns[k] = true
 	}
 
 	comp := render.Composition{

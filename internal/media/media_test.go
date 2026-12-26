@@ -42,7 +42,9 @@ func sample(t *testing.T, files ...string) Batch {
 	}
 	fs, err := Scan([]string{dir})
 	must(t, err)
-	return Batch{Files: fs, Album: a, Settings: config.Defaults()}
+	s := config.Defaults()
+	s.Lyrics.Locale = s.EffectiveLyricsLocale()
+	return Batch{Files: fs, Album: a, Options: s.Write, Lyrics: s.Lyrics}
 }
 
 func TestScanMatchSort(t *testing.T) {
@@ -123,7 +125,7 @@ func TestRoundTrip(t *testing.T) {
 	if !bytes.Equal(cover, b.Cover) {
 		t.Fatal("sidecar cover")
 	}
-	b.Settings.Fields = map[string]bool{"credits": true}
+	b.Options.Fields = map[string]bool{"credits": true}
 	b.Album.Tracks[0].Credits = map[string][]string{"Guitar": {"J"}, "Artist": {"Z"}}
 	b.Album.Tracks[0].Title = "Changed"
 	run()
@@ -137,7 +139,7 @@ func TestRoundTrip(t *testing.T) {
 	if !bytes.Equal(im, b.Cover) {
 		t.Fatal("lost cover")
 	}
-	b.Settings.Clear = true
+	b.Options.Clear = true
 	run()
 	got, err = taglib.ReadTags(p)
 	must(t, err)
@@ -151,13 +153,13 @@ func TestRoundTrip(t *testing.T) {
 func TestLyricistMapping(t *testing.T) {
 	b := sample(t, "no-credit.m4a")
 	b.Album.Tracks[0].Credits = map[string][]string{"Guitar": {"Jim"}}
-	got := tagsFor(b.Album, &b.Album.Tracks[0], b.Settings)
+	got := b.tagsFor(&b.Album.Tracks[0])
 	if !slices.Equal(got["LYRICS"], []string{"歌"}) || len(got["LYRICIST"]) != 0 {
 		t.Fatalf("expected lyrics text without lyricist from TTML, got %v", got)
 	}
 
 	b.Album.Tracks[0].Credits = map[string][]string{"Lyrics": {"L1, L2"}, "Lyricist": {"L2", "L3"}}
-	got = tagsFor(b.Album, &b.Album.Tracks[0], b.Settings)
+	got = b.tagsFor(&b.Album.Tracks[0])
 	if !slices.Equal(got["LYRICS"], []string{"歌"}) || !slices.Equal(got["LYRICIST"], []string{"L2", "L3", "L1"}) || len(got["CREDIT LYRICS"]) != 0 || len(got["CREDIT LYRICIST"]) != 0 {
 		t.Fatalf("unexpected lyricist mapping: %v", got)
 	}
@@ -166,12 +168,12 @@ func TestLyricistMapping(t *testing.T) {
 func TestNamesAndLyrics(t *testing.T) {
 	for _, format := range []string{"lrc", "ttml"} {
 		b := sample(t, "song.m4a")
-		b.Settings.Download = true
-		b.Settings.Format = format
-		b.Settings.Rename = format == "lrc"
+		b.Lyrics.Download = true
+		b.Lyrics.Format = format
+		b.Options.Rename = format == "lrc"
 		s := Match(b.Files, b.Album)[0]
 		s.Track.Title = "A:/?*"
-		n, err := Filename(b.Settings.Template, b.Album, s)
+		n, err := Filename(b.Options.Template, b.Album, s)
 		must(t, err)
 		if n != "01 - A____.m4a" {
 			t.Fatal(n)
@@ -184,17 +186,17 @@ func TestNamesAndLyrics(t *testing.T) {
 		}
 		s.Track.Title = "CON"
 		base := "song"
-		if b.Settings.Rename {
+		if b.Options.Rename {
 			base = "_CON"
 		}
-		b.Settings.Template = "{title}"
+		b.Options.Template = "{title}"
 		p := filepath.Join(s.File.Root, base+"."+format)
 		must(t, os.WriteFile(p, []byte("old"), 0o644))
 		r := b.Write(t.Context(), nil)
 		must(t, r.Items[0].Err)
 		data, err := os.ReadFile(p)
 		must(t, err)
-		if string(data) != s.Track.Lyrics.Render(lyricsRenderOptions(b.Settings)) {
+		if string(data) != s.Track.Lyrics.Render(b.lyricsRenderOptions()) {
 			t.Fatal(string(data))
 		}
 		_, err = taglib.ReadTags(filepath.Join(s.File.Root, base+".m4a"))
@@ -208,8 +210,8 @@ func TestLyricsSidecarValidationAndReplacement(t *testing.T) {
 	plainLyrics, err := applemusic.ParseLyrics(`<tt xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="None"><body><div><p>纯文本歌词</p></div></body></tt>`)
 	must(t, err)
 	b.Album.Tracks[0].Lyrics = plainLyrics
-	b.Settings.Download = true
-	b.Settings.Format = "ttml"
+	b.Lyrics.Download = true
+	b.Lyrics.Format = "ttml"
 	r := b.Write(t.Context(), nil)
 	must(t, r.Items[0].Err)
 	if _, err := os.Stat(filepath.Join(b.Files[0].Root, "plain.ttml")); !os.IsNotExist(err) {
@@ -226,11 +228,11 @@ func TestLyricsSidecarValidationAndReplacement(t *testing.T) {
 	locLyrics, err := applemusic.ParseLyrics(`<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word"><head><metadata><iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal"><translations><translation type="subtitle" xml:lang="zh-Hans"><text for="L1">翻译行</text></translation><translation type="replacement" xml:lang="zh-Hans"><text for="L1">简体原文</text></translation></translations></iTunesMetadata></metadata></head><body><div><p begin="1.000" end="2.000" itunes:key="L1"><span begin="1.000" end="2.000">繁體原文</span></p></div></body></tt>`)
 	must(t, err)
 	b2.Album.Tracks[0].Lyrics = locLyrics
-	b2.Settings.Download = true
-	b2.Settings.Format = "lrc"
-	b2.Settings.LyricsExtra = "translation"
-	b2.Settings.LyricsReplace = true
-	b2.Settings.Locale = "zh-Hans-CN"
+	b2.Lyrics.Download = true
+	b2.Lyrics.Format = "lrc"
+	b2.Lyrics.Extra = "translation"
+	b2.Lyrics.Replace = true
+	b2.Lyrics.Locale = "zh-Hans-CN"
 	r2 := b2.Write(t.Context(), nil)
 	must(t, r2.Items[0].Err)
 	tags2, err := taglib.ReadTags(b2.Files[0].Path)
@@ -249,11 +251,11 @@ func TestLyricsSidecarValidationAndReplacement(t *testing.T) {
 	ttmlLyrics, err := applemusic.ParseLyrics(`<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Line" xml:lang="zh-Hant"><head><metadata><iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal"><translations><translation type="subtitle" xml:lang="zh-Hans"><text for="L1">翻译行</text></translation><translation type="replacement" xml:lang="zh-Hans"><text for="L1">简体原文</text></translation></translations><transliterations><transliteration xml:lang="zh-Latn-pinyin"><text for="L1">jian ti</text></transliteration></transliterations></iTunesMetadata></metadata></head><body><div><p begin="1.000" end="2.000" itunes:key="L1">繁體原文</p></div></body></tt>`)
 	must(t, err)
 	b3.Album.Tracks[0].Lyrics = ttmlLyrics
-	b3.Settings.Download = true
-	b3.Settings.Format = "ttml"
-	b3.Settings.LyricsExtra = "translation"
-	b3.Settings.LyricsReplace = true
-	b3.Settings.Locale = "zh-Hans-CN"
+	b3.Lyrics.Download = true
+	b3.Lyrics.Format = "ttml"
+	b3.Lyrics.Extra = "translation"
+	b3.Lyrics.Replace = true
+	b3.Lyrics.Locale = "zh-Hans-CN"
 	r3 := b3.Write(t.Context(), nil)
 	must(t, r3.Items[0].Err)
 	ttmlData, err := os.ReadFile(filepath.Join(b3.Files[0].Root, "loc_ttml.ttml"))
@@ -270,11 +272,11 @@ func TestLyricsSidecarValidationAndReplacement(t *testing.T) {
 	// Format="both" exports both .lrc and .ttml for valid TTML, and exports only .lrc when TTML is untimed.
 	b4 := sample(t, "both.m4a")
 	b4.Album.Tracks[0].Lyrics = ttmlLyrics
-	b4.Settings.Download = true
-	b4.Settings.Format = "both"
-	b4.Settings.LyricsExtra = "translation"
-	b4.Settings.LyricsReplace = true
-	b4.Settings.Locale = "zh-Hans-CN"
+	b4.Lyrics.Download = true
+	b4.Lyrics.Format = "both"
+	b4.Lyrics.Extra = "translation"
+	b4.Lyrics.Replace = true
+	b4.Lyrics.Locale = "zh-Hans-CN"
 	r4 := b4.Write(t.Context(), nil)
 	must(t, r4.Items[0].Err)
 	bothLRC, err := os.ReadFile(filepath.Join(b4.Files[0].Root, "both.lrc"))
@@ -287,8 +289,8 @@ func TestLyricsSidecarValidationAndReplacement(t *testing.T) {
 
 	b5 := sample(t, "both_plain.m4a")
 	b5.Album.Tracks[0].Lyrics = plainLyrics
-	b5.Settings.Download = true
-	b5.Settings.Format = "both"
+	b5.Lyrics.Download = true
+	b5.Lyrics.Format = "both"
 	r5 := b5.Write(t.Context(), nil)
 	must(t, r5.Items[0].Err)
 	plainLRC, err := os.ReadFile(filepath.Join(b5.Files[0].Root, "both_plain.lrc"))
@@ -303,8 +305,8 @@ func TestLyricsSidecarValidationAndReplacement(t *testing.T) {
 
 func TestConflictAndPath(t *testing.T) {
 	b := sample(t, "1.m4a", "2.m4a")
-	b.Settings.Rename = true
-	b.Settings.Template = "{title}"
+	b.Options.Rename = true
+	b.Options.Template = "{title}"
 	if r := b.Write(t.Context(), nil); r.Failed != 2 {
 		t.Fatal(r)
 	}
@@ -375,8 +377,8 @@ func TestReplacedWithSameAttributes(t *testing.T) {
 
 func TestLyricsOnly(t *testing.T) {
 	b := sample(t, "song.m4a")
-	b.Settings.Fields = map[string]bool{}
-	b.Settings.Download = true
+	b.Options.Fields = map[string]bool{}
+	b.Lyrics.Download = true
 	f := b.Files[0]
 	r := b.Write(t.Context(), nil)
 	must(t, r.Items[0].Err)
@@ -399,8 +401,8 @@ func TestTempIdentityAndNoOverwrite(t *testing.T) {
 	if err := checkTemp(f.Root, replacement, f.info); !errors.Is(err, ErrChanged) {
 		t.Fatal(err)
 	}
-	b.Settings.Rename = true
-	b.Settings.Download = true
+	b.Options.Rename = true
+	b.Lyrics.Download = true
 	name := "01 - 春"
 	target := filepath.Join(f.Root, name+".m4a")
 	lyrics := filepath.Join(f.Root, name+".lrc")
@@ -431,8 +433,8 @@ func TestOnlyClear(t *testing.T) {
 	var err error
 	b.Files, err = Scan([]string{b.Files[0].Path})
 	must(t, err)
-	b.Settings.Clear = true
-	b.Settings.Fields = map[string]bool{}
+	b.Options.Clear = true
+	b.Options.Fields = map[string]bool{}
 	must(t, b.Write(t.Context(), nil).Items[0].Err)
 	tags, err := taglib.ReadTags(b.Files[0].Path)
 	must(t, err)
@@ -463,8 +465,8 @@ func TestScanLocalMatchTags(t *testing.T) {
 
 func TestUnsupportedLyricsFormatReturnsErrFormat(t *testing.T) {
 	b := sample(t, "track.m4a")
-	b.Settings.Download = true
-	b.Settings.Format = "unknown"
+	b.Lyrics.Download = true
+	b.Lyrics.Format = "unknown"
 	issues := b.Preflight()
 	if len(issues) != 1 || !errors.Is(issues[0].Err, ErrFormat) || errors.Is(issues[0].Err, ErrPath) {
 		t.Fatalf("expected ErrFormat from Preflight, got %+v", issues)

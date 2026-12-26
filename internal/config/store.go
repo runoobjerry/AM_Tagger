@@ -76,15 +76,39 @@ var (
 )
 
 type Settings struct {
-	Theme, Language, Region, Locale      string
-	MediaUserToken                       string `yaml:"mediaUserToken"`
-	Rename, Download, Clear, SkipConfirm bool
-	Template, Format                     string
-	LyricsSyllable                       bool   `yaml:"lyricsSyllable"`
-	LyricsLocale                         string `yaml:"lyricsLocale"`
-	LyricsExtra                          string `yaml:"lyricsExtra"`
-	LyricsReplace                        bool   `yaml:"lyricsReplace"`
-	Fields, Columns                      map[string]bool
+	UI         UISettings         `yaml:"ui"`
+	AppleMusic AppleMusicSettings `yaml:"apple_music"`
+	Lyrics     LyricsSettings     `yaml:"lyrics"`
+	Write      WriteSettings      `yaml:"write"`
+}
+
+type UISettings struct {
+	Theme       string          `yaml:"theme"`
+	Language    string          `yaml:"language"`
+	SkipConfirm bool            `yaml:"skip_confirm"`
+	Columns     map[string]bool `yaml:"columns"`
+}
+
+type AppleMusicSettings struct {
+	Region         string `yaml:"region"`
+	Locale         string `yaml:"locale"`
+	MediaUserToken string `yaml:"media_user_token"`
+}
+
+type LyricsSettings struct {
+	Download bool   `yaml:"download"`
+	Format   string `yaml:"format"`
+	Syllable bool   `yaml:"syllable"`
+	Locale   string `yaml:"locale"`
+	Extra    string `yaml:"extra"`
+	Replace  bool   `yaml:"replace"`
+}
+
+type WriteSettings struct {
+	Rename   bool            `yaml:"rename"`
+	Template string          `yaml:"template"`
+	Clear    bool            `yaml:"clear"`
+	Fields   map[string]bool `yaml:"fields"`
 }
 
 func ResolveLyricsLocale(lyricsLocale, locale string) string {
@@ -92,29 +116,36 @@ func ResolveLyricsLocale(lyricsLocale, locale string) string {
 }
 
 func (s Settings) EffectiveLyricsLocale() string {
-	return ResolveLyricsLocale(s.LyricsLocale, s.Locale)
+	return ResolveLyricsLocale(s.Lyrics.Locale, s.AppleMusic.Locale)
 }
 
 func Defaults() Settings {
 	s := Settings{
-		Theme:          ThemeSystem,
-		Language:       "zh-CN",
-		Region:         "sg",
-		Locale:         "zh-Hans-CN",
-		Template:       "{track:02d} - {title}",
-		Format:         LyricsFormatLRC,
-		LyricsSyllable: true,
-		LyricsLocale:   "",
-		LyricsExtra:    LyricsExtraTranslation,
-		LyricsReplace:  true,
-		Fields:         map[string]bool{},
-		Columns:        map[string]bool{},
+		UI: UISettings{
+			Theme:    ThemeSystem,
+			Language: "zh-CN",
+			Columns:  map[string]bool{},
+		},
+		AppleMusic: AppleMusicSettings{
+			Region: "sg",
+			Locale: "zh-Hans-CN",
+		},
+		Lyrics: LyricsSettings{
+			Format:   LyricsFormatLRC,
+			Syllable: true,
+			Extra:    LyricsExtraTranslation,
+			Replace:  true,
+		},
+		Write: WriteSettings{
+			Template: "{track:02d} - {title}",
+			Fields:   map[string]bool{},
+		},
 	}
 	for _, k := range Fields {
-		s.Fields[k] = true
+		s.Write.Fields[k] = true
 	}
 	for i, k := range Columns {
-		s.Columns[k] = i < 3
+		s.UI.Columns[k] = i < 3
 	}
 	return s
 }
@@ -129,7 +160,7 @@ func Load(path string) (Settings, error) {
 		return s, err
 	}
 	// YAML type errors may quote the credential value.
-	if yaml.Unmarshal(b, &s) != nil || s.Fields == nil || s.Columns == nil {
+	if yaml.Unmarshal(b, &s) != nil || s.Write.Fields == nil || s.UI.Columns == nil {
 		return Settings{}, errors.New("invalid configuration")
 	}
 	return s, nil

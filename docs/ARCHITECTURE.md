@@ -50,7 +50,7 @@ flowchart LR
 | Apple Music 公开 JWT | [`applemusic.Client`](../internal/applemusic/auth.go)（内存与 `.runtime/token_cache.json`） | 有效期 24 小时；接口返回 HTTP 401 时经 `singleflight` 合并刷新并重试一次 |
 | 订阅归属区、区域英文语言、最近专辑元数据与歌词缓存 | [`applemusic.Client`](../internal/applemusic/client.go) | 进程内受互斥锁与代次（`generation`）围栏保护；元数据与歌词分离缓存（有效期 10 分钟），写入结束后清空 |
 | 文件队列、选中项、预览专辑、缩略封面、槽位派生值与弹窗状态 | [`ui.Model`](../internal/ui/state.go)（MyGo 信号与 `Memo`） | 单窗口内存态；后台结果经 `Window.Update` 提交，切换区域或语言以及写入结束后释放预览 |
-| 写入批次快照、原图封面与执行进度 | [`media.Batch`](../internal/media/writer.go) 与写入协程 | 单次写入独占快照，不受写入期间界面改动影响；结束后释放并重扫已发布文件 |
+| 写入批次快照、原图封面与执行进度 | [`media.Batch`](../internal/media/writer.go) 与写入协程 | 单次写入独占快照（仅含写入与歌词选项及目标歌词语言，不接触 UI 偏好与订阅凭据），不受写入期间界面改动影响；结束后释放并重扫已发布文件 |
 
 ## 元数据获取与预览
 

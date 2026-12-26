@@ -10,7 +10,6 @@ import (
 	"go.senan.xyz/taglib"
 
 	"am-tagger/internal/applemusic"
-	"am-tagger/internal/config"
 )
 
 func Values(a *applemusic.Album, t *applemusic.Track) map[string]string {
@@ -41,22 +40,22 @@ func names(s string) []string {
 	return values
 }
 
-func lyricsRenderOptions(s config.Settings) applemusic.LyricsRenderOptions {
+func (b Batch) lyricsRenderOptions() applemusic.LyricsRenderOptions {
 	return applemusic.LyricsRenderOptions{
-		Format:     s.Format,
-		Syllable:   s.LyricsSyllable,
-		Extra:      s.LyricsExtra,
-		Replace:    s.LyricsReplace,
-		TargetLang: s.EffectiveLyricsLocale(),
+		Format:     b.Lyrics.Format,
+		Syllable:   b.Lyrics.Syllable,
+		Extra:      b.Lyrics.Extra,
+		Replace:    b.Lyrics.Replace,
+		TargetLang: b.Lyrics.Locale,
 	}
 }
 
-func tagsFor(a *applemusic.Album, t *applemusic.Track, s config.Settings) map[string][]string {
+func (b Batch) tagsFor(t *applemusic.Track) map[string][]string {
 	tags := map[string][]string{}
-	values := Values(a, t)
-	values["lyrics"] = t.Lyrics.EmbeddedText(s.LyricsReplace, s.EffectiveLyricsLocale())
+	values := Values(b.Album, t)
+	values["lyrics"] = t.Lyrics.EmbeddedText(b.Lyrics.Replace, b.Lyrics.Locale)
 	for field, value := range values {
-		if !s.Fields[field] || value == "" {
+		if !b.Options.Fields[field] || value == "" {
 			continue
 		}
 		k := strings.ToUpper(field)
@@ -73,7 +72,7 @@ func tagsFor(a *applemusic.Album, t *applemusic.Track, s config.Settings) map[st
 			tags[k] = []string{value}
 		}
 	}
-	if s.Fields["credits"] {
+	if b.Options.Fields["credits"] {
 		for _, role := range slices.Sorted(maps.Keys(t.Credits)) {
 			key := strings.ToUpper(strings.Join(strings.Fields(role), " "))
 			if strings.ContainsRune(key, 0) {

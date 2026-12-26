@@ -65,21 +65,21 @@ func New(s config.Settings, path, version string, c *applemusic.Client, update f
 		path:           path,
 		Version:        version,
 		URL:            ui.NewSignal(""),
-		Region:         ui.NewSignal(s.Region),
-		Locale:         ui.NewSignal(s.Locale),
-		Format:         ui.NewSignal(s.Format),
-		Template:       ui.NewSignal(s.Template),
-		LyricsLocale:   ui.NewSignal(s.LyricsLocale),
-		LyricsExtra:    ui.NewSignal(s.LyricsExtra),
-		LyricsSyllable: ui.NewSignal(s.LyricsSyllable),
-		LyricsReplace:  ui.NewSignal(s.LyricsReplace),
-		Rename:         ui.NewSignal(s.Rename),
-		Download:       ui.NewSignal(s.Download),
-		Clear:          ui.NewSignal(s.Clear),
-		SkipConfirm:    ui.NewSignal(s.SkipConfirm),
-		Language:       ui.NewSignal(s.Language),
-		Theme:          ui.NewSignal(s.Theme),
-		User:           ui.NewSignal(s.MediaUserToken),
+		Region:         ui.NewSignal(s.AppleMusic.Region),
+		Locale:         ui.NewSignal(s.AppleMusic.Locale),
+		Format:         ui.NewSignal(s.Lyrics.Format),
+		Template:       ui.NewSignal(s.Write.Template),
+		LyricsLocale:   ui.NewSignal(s.Lyrics.Locale),
+		LyricsExtra:    ui.NewSignal(s.Lyrics.Extra),
+		LyricsSyllable: ui.NewSignal(s.Lyrics.Syllable),
+		LyricsReplace:  ui.NewSignal(s.Lyrics.Replace),
+		Rename:         ui.NewSignal(s.Write.Rename),
+		Download:       ui.NewSignal(s.Lyrics.Download),
+		Clear:          ui.NewSignal(s.Write.Clear),
+		SkipConfirm:    ui.NewSignal(s.UI.SkipConfirm),
+		Language:       ui.NewSignal(s.UI.Language),
+		Theme:          ui.NewSignal(s.UI.Theme),
+		User:           ui.NewSignal(s.AppleMusic.MediaUserToken),
 		Fields:         map[string]*ui.Signal[bool]{},
 		Columns:        map[string]*ui.Signal[bool]{},
 		Files:          ui.NewSignalFunc([]media.File(nil), func(_, _ []media.File) bool { return false }),
@@ -98,10 +98,10 @@ func New(s config.Settings, path, version string, c *applemusic.Client, update f
 		Report:         ui.NewSignal[*media.Report](nil),
 	}
 	for _, k := range config.Fields {
-		m.Fields[k] = ui.NewSignal(s.Fields[k])
+		m.Fields[k] = ui.NewSignal(s.Write.Fields[k])
 	}
 	for _, k := range config.Columns {
-		m.Columns[k] = ui.NewSignal(s.Columns[k])
+		m.Columns[k] = ui.NewSignal(s.UI.Columns[k])
 	}
 	m.Slots = ui.NewMemoFunc(func() []media.Slot { return media.Match(m.Files.Get(), m.Album.Get()) }, func(_, _ []media.Slot) bool { return false })
 	return m
@@ -109,29 +109,37 @@ func New(s config.Settings, path, version string, c *applemusic.Client, update f
 
 func (m *Model) snapshot() config.Settings {
 	s := config.Settings{
-		Theme:          m.Theme.Peek(),
-		Language:       m.Language.Peek(),
-		MediaUserToken: m.User.Peek(),
-		Region:         m.Region.Peek(),
-		Locale:         m.Locale.Peek(),
-		Template:       m.Template.Peek(),
-		Format:         m.Format.Peek(),
-		LyricsSyllable: m.LyricsSyllable.Peek(),
-		LyricsLocale:   m.LyricsLocale.Peek(),
-		LyricsExtra:    m.LyricsExtra.Peek(),
-		LyricsReplace:  m.LyricsReplace.Peek(),
-		Rename:         m.Rename.Peek(),
-		Download:       m.Download.Peek(),
-		Clear:          m.Clear.Peek(),
-		SkipConfirm:    m.SkipConfirm.Peek(),
-		Fields:         map[string]bool{},
-		Columns:        map[string]bool{},
+		UI: config.UISettings{
+			Theme:       m.Theme.Peek(),
+			Language:    m.Language.Peek(),
+			SkipConfirm: m.SkipConfirm.Peek(),
+			Columns:     map[string]bool{},
+		},
+		AppleMusic: config.AppleMusicSettings{
+			Region:         m.Region.Peek(),
+			Locale:         m.Locale.Peek(),
+			MediaUserToken: m.User.Peek(),
+		},
+		Lyrics: config.LyricsSettings{
+			Download: m.Download.Peek(),
+			Format:   m.Format.Peek(),
+			Syllable: m.LyricsSyllable.Peek(),
+			Locale:   m.LyricsLocale.Peek(),
+			Extra:    m.LyricsExtra.Peek(),
+			Replace:  m.LyricsReplace.Peek(),
+		},
+		Write: config.WriteSettings{
+			Rename:   m.Rename.Peek(),
+			Template: m.Template.Peek(),
+			Clear:    m.Clear.Peek(),
+			Fields:   map[string]bool{},
+		},
 	}
 	for k, v := range m.Fields {
-		s.Fields[k] = v.Peek()
+		s.Write.Fields[k] = v.Peek()
 	}
 	for k, v := range m.Columns {
-		s.Columns[k] = v.Peek()
+		s.UI.Columns[k] = v.Peek()
 	}
 	return s
 }
@@ -416,7 +424,14 @@ func (m *Model) runFetch(wantLyrics, fillURL bool, load func(context.Context) (*
 }
 
 func (m *Model) batch() media.Batch {
-	return media.Batch{Files: m.Files.Peek(), Album: m.Album.Peek(), Settings: m.snapshot()}
+	s := m.snapshot()
+	s.Lyrics.Locale = s.EffectiveLyricsLocale()
+	return media.Batch{
+		Files:   m.Files.Peek(),
+		Album:   m.Album.Peek(),
+		Options: s.Write,
+		Lyrics:  s.Lyrics,
+	}
 }
 
 func (m *Model) RequestWrite() {

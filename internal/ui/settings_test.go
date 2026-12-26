@@ -56,7 +56,7 @@ func TestSettings(t *testing.T) {
 			t.Fatal("verification")
 		}
 		s, err := config.Load(m.path)
-		if err != nil || s.MediaUserToken != token {
+		if err != nil || s.AppleMusic.MediaUserToken != token {
 			t.Fatal("persistence", err)
 		}
 	}
@@ -80,7 +80,7 @@ func TestSettings(t *testing.T) {
 		t.Fatalf("unexpected toast on lyrics settings change: %+v", m.Notice.Peek())
 	}
 	got, err := config.Load(m.path)
-	if err != nil || got.Theme != "dark" || got.Language != "en-US" || got.Format != "both" || m.Format.Peek() != "both" || got.LyricsSyllable || m.LyricsSyllable.Peek() || got.LyricsLocale != "ja-JP" || m.LyricsLocale.Peek() != "ja-JP" || got.LyricsExtra != "both" || m.LyricsExtra.Peek() != "both" || got.LyricsReplace || m.LyricsReplace.Peek() {
+	if err != nil || got.UI.Theme != "dark" || got.UI.Language != "en-US" || got.Lyrics.Format != "both" || m.Format.Peek() != "both" || got.Lyrics.Syllable || m.LyricsSyllable.Peek() || got.Lyrics.Locale != "ja-JP" || m.LyricsLocale.Peek() != "ja-JP" || got.Lyrics.Extra != "both" || m.LyricsExtra.Peek() != "both" || got.Lyrics.Replace || m.LyricsReplace.Peek() {
 		t.Fatal("settings mismatch", got, err)
 	}
 	click(m.tr("common.close"))

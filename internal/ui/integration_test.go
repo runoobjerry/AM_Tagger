@@ -90,9 +90,9 @@ func TestAlbumToDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 	settings := config.Defaults()
-	settings.MediaUserToken = "fiction"
-	settings.Download = true
-	settings.Rename = true
+	settings.AppleMusic.MediaUserToken = "fiction"
+	settings.Lyrics.Download = true
+	settings.Write.Rename = true
 	q := make(chan func())
 	m := ui.New(settings, filepath.Join(root, "config.yaml"), "dev", applemusic.NewClient(filepath.Join(root, "token_cache.json")), func(fn func()) { q <- fn })
 	tt := native.NewTester(m.View, 1280, 800)
