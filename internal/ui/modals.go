@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -66,9 +67,9 @@ func (m *Model) fieldsModal(closeDialog func()) {
 			})
 		}
 	})
-	for pair := range 8 {
+	for row := range slices.Chunk(config.Fields, 2) {
 		ui.Row().Style(kit.Row, s.Width(s.Fill)).Children(func() {
-			for _, k := range config.Fields[pair*2 : pair*2+2] {
+			for _, k := range row {
 				label := m.tr("field." + k)
 				if k == "track" || k == "disc" {
 					label += " / " + m.tr("field."+k+"_total")
@@ -97,12 +98,14 @@ func (m *Model) templateModal(closeDialog func()) {
 		Monospace: true,
 		OnChange:  m.save,
 	}).Style(s.Width(s.Fill))
-	for r := range 3 {
+	for row := range slices.Chunk(media.Placeholders, 3) {
 		ui.Row().Style(kit.Row, s.Width(s.Fill)).Children(func() {
-			for _, v := range media.Placeholders[3*r : 3*r+3] {
-				kit.FilledButton(v, func() { m.Template.Set(m.Template.Peek() + v); m.save() }).
-					Tooltip(m.tr(placeholderHint(v))).
+			for _, v := range row {
+				btn := kit.FilledButton(v, func() { m.Template.Set(m.Template.Peek() + v); m.save() }).
 					Style(kit.TextCode, kit.TextCaption, s.Height(kit.ControlHeightSM), s.Radius(kit.RadiusSM), kit.Grow, s.Basis(0))
+				if hint := placeholderHint(v); hint != "" {
+					btn.Tooltip(m.tr(hint))
+				}
 			}
 		})
 	}
@@ -246,6 +249,8 @@ func reason(err error) string {
 	switch {
 	case errors.Is(err, media.ErrTemplate):
 		return "error.invalidTemplate"
+	case errors.Is(err, media.ErrFormat):
+		return "error.invalidFormat"
 	case errors.Is(err, media.ErrPath):
 		return "error.unsafe"
 	case errors.Is(err, media.ErrConflict), errors.Is(err, os.ErrExist):

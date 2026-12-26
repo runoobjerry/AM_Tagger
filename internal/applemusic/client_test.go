@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -619,5 +620,150 @@ func TestFetchLyricsUnauthorizedStopsWithoutRetryStorm(t *testing.T) {
 	c.mu.Unlock()
 	if cachedRegion != "" {
 		t.Fatalf("expected storefront cache cleared on 401, got %q", cachedRegion)
+	}
+}
+
+func TestEnglishLocaleSingleflight(t *testing.T) {
+	var calls atomic.Int32
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/storefronts/jp" {
+			calls.Add(1)
+			select {
+			case started <- struct{}{}:
+			default:
+			}
+			<-release
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"jp","attributes":{"defaultLanguageTag":"ja-JP","supportedLanguageTags":["ja-JP","en-US"]}}]}`)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	now := time.Now()
+	c := NewClient("")
+	c.api = server.URL
+	c.now = func() time.Time { return now }
+	c.token = tokenCache{"eyJ0eXAi.fake.sig", now.Add(time.Hour)}
+
+	const workers = 6
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			loc, err := c.englishLocale(t.Context(), "jp")
+			if err != nil {
+				errs <- err
+				return
+			}
+			if loc.tag != "en-US" {
+				errs <- fmt.Errorf("got tag %q, want en-US", loc.tag)
+			}
+		}()
+	}
+	<-started
+	close(release)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("expected 1 storefront locale call under singleflight, got %d", calls.Load())
+	}
+}
+
+func TestLyricsUPCFallbackUsesCandidates(t *testing.T) {
+	var gotFilter atomic.Value
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/storefronts/us":
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"us","attributes":{"defaultLanguageTag":"en-US","supportedLanguageTags":["en-US"]}}]}`)
+		case "/v1/storefronts/jp":
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"jp","attributes":{"defaultLanguageTag":"ja-JP","supportedLanguageTags":["ja-JP","en-US"]}}]}`)
+		case "/v1/me/storefront":
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"jp","attributes":{"defaultLanguageTag":"ja-JP"}}]}`)
+		case "/v1/catalog/us/albums/42":
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"42","attributes":{"name":"Album","artistName":"Artist","upc":"602445868162"},"relationships":{"tracks":{"data":[{"id":"s1","type":"songs","attributes":{"name":"Song 1","artistName":"Artist","trackNumber":1,"discNumber":1,"isrc":"ISRC1","hasLyrics":true}}]}}}]}`)
+		case "/v1/catalog/jp/albums/42":
+			w.WriteHeader(http.StatusNotFound)
+		case "/v1/catalog/jp/albums":
+			gotFilter.Store(r.URL.Query().Get("filter[upc]"))
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"99","attributes":{"name":"Album"},"relationships":{"tracks":{"data":[{"id":"jp1","type":"songs","attributes":{"name":"Song 1","isrc":"ISRC1"},"relationships":{"lyrics":{"data":[{"attributes":{"ttml":"<tt><body><div><p begin=\"00:01.000\" end=\"00:02.000\">Hello</p></div></body></tt>"}}]}}}]}}}]}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	now := time.Now()
+	c := NewClient("")
+	c.api = server.URL
+	c.retryBase = 0
+	c.now = func() time.Time { return now }
+	c.token = tokenCache{"eyJ0eXAi.fake.sig", now.Add(time.Hour)}
+
+	a, err := c.Fetch(t.Context(), Request{URL: website + "/us/album/42", Region: "us", Locale: "en-US", User: "fiction", Lyrics: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.LyricsUnavailable || a.Tracks[0].Lyrics.Text == "" {
+		t.Fatalf("expected lyrics via UPC candidate fallback, got %+v", a.Tracks[0].Lyrics)
+	}
+	filter, _ := gotFilter.Load().(string)
+	if !strings.Contains(filter, "602445868162") || !strings.Contains(filter, "00602445868162") {
+		t.Fatalf("expected padded UPC candidates in filter[upc], got %q", filter)
+	}
+}
+
+func TestEmptyLyricsTargetsCacheKeyMatchesUserLang(t *testing.T) {
+	var storefrontCalls, catalogCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/storefronts/us":
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"us","attributes":{"defaultLanguageTag":"en-US","supportedLanguageTags":["en-US"]}}]}`)
+		case "/v1/me/storefront":
+			storefrontCalls.Add(1)
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"jp","attributes":{"defaultLanguageTag":"ja-JP"}}]}`)
+		case "/v1/catalog/us/albums/55":
+			catalogCalls.Add(1)
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"55","attributes":{"name":"Instrumental"},"relationships":{"tracks":{"data":[{"id":"s1","type":"songs","attributes":{"name":"Intro","trackNumber":1,"discNumber":1,"hasLyrics":false}}]}}}]}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	now := time.Now()
+	c := NewClient("")
+	c.api = server.URL
+	c.now = func() time.Time { return now }
+	c.token = tokenCache{"eyJ0eXAi.fake.sig", now.Add(time.Hour)}
+	c.userToken = "fiction"
+	c.userRegion = "jp"
+	c.userLang = "ja-JP"
+
+	// First fetch caches metadata only.
+	if _, err := c.Fetch(t.Context(), Request{URL: website + "/us/album/55", Region: "us", User: "fiction", Lyrics: false}); err != nil {
+		t.Fatal(err)
+	}
+	// Second fetch hits empty lyrics targets branch and stores under resolved userLang.
+	if _, err := c.Fetch(t.Context(), Request{URL: website + "/us/album/55", Region: "us", User: "fiction", Lyrics: true}); err != nil {
+		t.Fatal(err)
+	}
+	genAfterSecond := c.generation
+	// Third fetch with same request must hit lyrics cache without bumping generation.
+	if _, err := c.Fetch(t.Context(), Request{URL: website + "/us/album/55", Region: "us", User: "fiction", Lyrics: true}); err != nil {
+		t.Fatal(err)
+	}
+	if c.generation != genAfterSecond {
+		t.Fatalf("expected lyrics cache hit on third fetch, generation changed from %d to %d", genAfterSecond, c.generation)
+	}
+	if storefrontCalls.Load() != 0 || catalogCalls.Load() != 1 {
+		t.Fatalf("unexpected network calls: storefront=%d catalog=%d", storefrontCalls.Load(), catalogCalls.Load())
 	}
 }

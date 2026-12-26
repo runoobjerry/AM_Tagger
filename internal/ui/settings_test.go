@@ -89,3 +89,17 @@ func TestSettings(t *testing.T) {
 		t.Fatal("default token hint not restored after reopening")
 	}
 }
+
+func TestVerifyBlockedWhileWriting(t *testing.T) {
+	m, _, _ := mounted(t)
+	called := false
+	m.validate = func(_ context.Context, _ string) (string, error) {
+		called = true
+		return "sg", nil
+	}
+	m.Writing.Set(true)
+	m.Verify("fiction")
+	if called || m.Checking.Peek() {
+		t.Fatal("Verify should be blocked while Writing is active")
+	}
+}

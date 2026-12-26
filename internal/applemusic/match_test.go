@@ -289,4 +289,14 @@ func TestMatchPriorityAndStrictExclusivity(t *testing.T) {
 			t.Fatalf("expected ErrMatchNotFound for empty query, got %v", err)
 		}
 	})
+
+	t.Run("invalid region returns ErrRegion instead of ErrLink", func(t *testing.T) {
+		c := newMatchTestClient(t,
+			func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) },
+			func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) },
+		)
+		if _, err := c.Match(t.Context(), Request{Region: "invalid"}, MatchQuery{AlbumID: "111"}); !errors.Is(err, ErrRegion) {
+			t.Fatalf("expected ErrRegion for invalid region, got %v", err)
+		}
+	})
 }

@@ -15,7 +15,7 @@ import (
 const repoURL = "https://github.com/runoobjerry/AM_Tagger"
 
 func (m *Model) Verify(token string) {
-	if m.Checking.Peek() || m.Fetching.Peek() {
+	if m.busyPeek() {
 		return
 	}
 	m.Checking.Set(true)
@@ -71,7 +71,7 @@ func (m *Model) settings(closeDialog func()) {
 							return m.tr("settings.checking")
 						}
 						return m.tr("settings.verify")
-					}, func() { m.Verify(token.Peek()) }).Disabled(func() bool { return m.Checking.Get() || m.Fetching.Get() })
+					}, func() { m.Verify(token.Peek()) }).Disabled(m.busy)
 				})
 				ui.Text(func() string {
 					switch sf := m.Storefront.Get(); sf {

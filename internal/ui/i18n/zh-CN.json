@@ -147,6 +147,7 @@
   "toast.writeCoverError": "封面下载失败，已中止写入",
 
   "error.invalidTemplate": "格式无效，请检查占位符",
+  "error.invalidFormat": "歌词导出格式无效，请检查歌词设置",
   "error.conflict": "目标已存在或重名",
   "error.unsafe": "路径不安全",
   "error.changed": "源文件已变更，请重新导入",

@@ -33,6 +33,7 @@ var (
 	script     = regexp.MustCompile(`(?i)<script[^>]+src=["']([^"']+\.js(?:\?[^"']*)?)["']`)
 	region     = regexp.MustCompile(`^[a-z]{2}$`)
 	ErrAuth    = errors.New("public authentication failed")
+	ErrRegion  = errors.New("invalid Apple Music region")
 	ErrRequest = errors.New("Apple Music request failed") //nolint:staticcheck // ST1005: Apple Music is a proper noun
 )
 

@@ -297,8 +297,16 @@ func (m *Model) fetchRequest() applemusic.Request {
 	}
 }
 
+func (m *Model) busy() bool {
+	return m.Checking.Get() || m.Fetching.Get() || m.Writing.Get()
+}
+
+func (m *Model) busyPeek() bool {
+	return m.Checking.Peek() || m.Fetching.Peek() || m.Writing.Peek()
+}
+
 func (m *Model) Fetch() {
-	if m.Checking.Peek() || m.Fetching.Peek() || m.Writing.Peek() {
+	if m.busyPeek() {
 		return
 	}
 	r := m.fetchRequest()
@@ -308,7 +316,7 @@ func (m *Model) Fetch() {
 }
 
 func (m *Model) MatchLocal() {
-	if m.Checking.Peek() || m.Fetching.Peek() || m.Importing.Peek() || m.Writing.Peek() {
+	if m.busyPeek() || m.Importing.Peek() {
 		return
 	}
 	files := m.Files.Peek()
@@ -412,7 +420,7 @@ func (m *Model) batch() media.Batch {
 }
 
 func (m *Model) RequestWrite() {
-	if m.Checking.Peek() || m.Fetching.Peek() || m.Importing.Peek() || m.Writing.Peek() || m.Count() == 0 {
+	if m.busyPeek() || m.Importing.Peek() || m.Count() == 0 {
 		return
 	}
 	if m.SkipConfirm.Peek() {

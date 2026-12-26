@@ -107,16 +107,16 @@ func (m *Model) workspace() {
 				Disabled:    m.Fetching.Get,
 				OnSubmit:    m.Fetch,
 			}).Style(kit.Grow, s.Basis(0))
-			fetchDisabled := func() bool { return m.Fetching.Get() || m.Checking.Get() }
+			fetchDisabled := m.busy
 			matchDisabled := func() bool {
-				return len(m.Files.Get()) == 0 || m.Importing.Get() || m.Fetching.Get() || m.Checking.Get() || m.Writing.Get()
+				return len(m.Files.Get()) == 0 || m.Importing.Get() || m.busy()
 			}
 			kit.PrimaryButtonGroup(true,
 				kit.GroupLoadingItem(m.tr("toolbar.fetch"), m.tr("toolbar.fetching"), lucide.CloudDownload(), m.Fetching.Get, m.Fetch).Disabled(fetchDisabled),
 				kit.GroupIcon(m.tr("toolbar.matchLocal"), lucide.Sparkles(), m.MatchLocal).Disabled(matchDisabled),
 			)
 			writeLabel := func() string { return fmt.Sprintf("%s (%d)", m.tr("toolbar.write"), m.Count()) }
-			writeDisabled := func() bool { return m.Count() == 0 || m.Importing.Get() || m.Fetching.Get() || m.Checking.Get() }
+			writeDisabled := func() bool { return m.Count() == 0 || m.Importing.Get() || m.busy() }
 			kit.ButtonGroup(true,
 				kit.GroupItem(writeLabel, lucide.Save(), m.RequestWrite).Disabled(writeDisabled),
 				kit.GroupIcon(m.tr("toolbar.editFields"), lucide.Tags(), func() { m.Dialog.Set("fields") }),

@@ -117,7 +117,7 @@ func (c *Client) fetchResolved(ctx context.Context, r Request, id string, preloa
 	}
 	mk := metaKey{ID: id, Region: r.Region, Locale: r.Locale}
 	lk := lyricsKey{ID: id, User: strings.TrimSpace(r.User), Lang: lyricsLang, Syllable: r.LyricsSyllable}
-	base, trackLyrics, gen := c.lookupCache(mk, lk, r.Lyrics)
+	base, trackLyrics, lk, gen := c.lookupCache(mk, lk, r.Lyrics)
 
 	needMeta := base == nil
 	needLyrics := r.Lyrics && lk.User != "" && trackLyrics == nil
@@ -145,7 +145,7 @@ func (c *Client) fetchResolved(ctx context.Context, r Request, id string, preloa
 	return withLyrics(base, trackLyrics), nil
 }
 
-func (c *Client) lookupCache(mk metaKey, lk lyricsKey, wantLyrics bool) (*Album, map[string]Lyrics, uint64) {
+func (c *Client) lookupCache(mk metaKey, lk lyricsKey, wantLyrics bool) (*Album, map[string]Lyrics, lyricsKey, uint64) {
 	now := c.now()
 	var base *Album
 	var trackLyrics map[string]Lyrics
@@ -178,7 +178,7 @@ func (c *Client) lookupCache(mk metaKey, lk lyricsKey, wantLyrics bool) (*Album,
 		gen = c.generation
 	}
 	c.mu.Unlock()
-	return base, trackLyrics, gen
+	return base, trackLyrics, lk, gen
 }
 
 func (c *Client) storeLyrics(lk lyricsKey, lang string, gen uint64, lyrics map[string]Lyrics) {
@@ -427,42 +427,61 @@ func (c *Client) englishLocale(ctx context.Context, sf string) (storefrontLocale
 		return loc, nil
 	}
 	c.mu.Unlock()
-	var res struct {
-		Data []struct {
-			Attributes struct {
-				DefaultLanguageTag    string   `json:"defaultLanguageTag"`
-				SupportedLanguageTags []string `json:"supportedLanguageTags"`
-			} `json:"attributes"`
-		} `json:"data"`
-	}
-	if err := c.apiDecode(ctx, c.api+"/v1/storefronts/"+sf, "", &res); err != nil {
-		return storefrontLocale{}, err
-	}
-	if len(res.Data) == 0 {
-		return storefrontLocale{}, ErrRequest
-	}
-	attrs := res.Data[0].Attributes
-	var found storefrontLocale
-	if isEnglishTag(attrs.DefaultLanguageTag) {
-		found = storefrontLocale{tag: attrs.DefaultLanguageTag, isDefault: true}
-	} else {
-		for _, tag := range attrs.SupportedLanguageTags {
-			if isEnglishTag(tag) {
-				found = storefrontLocale{tag: tag}
-				break
+	ch := c.flight.DoChan("locale:"+sf, func() (any, error) {
+		c.mu.Lock()
+		if loc, ok := c.locales[sf]; ok {
+			c.mu.Unlock()
+			return loc, nil
+		}
+		c.mu.Unlock()
+		fctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		var res struct {
+			Data []struct {
+				Attributes struct {
+					DefaultLanguageTag    string   `json:"defaultLanguageTag"`
+					SupportedLanguageTags []string `json:"supportedLanguageTags"`
+				} `json:"attributes"`
+			} `json:"data"`
+		}
+		if err := c.apiDecode(fctx, c.api+"/v1/storefronts/"+sf, "", &res); err != nil {
+			return storefrontLocale{}, err
+		}
+		if len(res.Data) == 0 {
+			return storefrontLocale{}, ErrRequest
+		}
+		attrs := res.Data[0].Attributes
+		var found storefrontLocale
+		if isEnglishTag(attrs.DefaultLanguageTag) {
+			found = storefrontLocale{tag: attrs.DefaultLanguageTag, isDefault: true}
+		} else {
+			for _, tag := range attrs.SupportedLanguageTags {
+				if isEnglishTag(tag) {
+					found = storefrontLocale{tag: tag}
+					break
+				}
 			}
 		}
+		if found.tag == "" {
+			return storefrontLocale{}, ErrRequest
+		}
+		c.mu.Lock()
+		if c.locales == nil {
+			c.locales = map[string]storefrontLocale{}
+		}
+		c.locales[sf] = found
+		c.mu.Unlock()
+		return found, nil
+	})
+	select {
+	case <-ctx.Done():
+		return storefrontLocale{}, ctx.Err()
+	case r := <-ch:
+		if r.Err != nil {
+			return storefrontLocale{}, r.Err
+		}
+		return r.Val.(storefrontLocale), nil
 	}
-	if found.tag == "" {
-		return storefrontLocale{}, ErrRequest
-	}
-	c.mu.Lock()
-	if c.locales == nil {
-		c.locales = map[string]storefrontLocale{}
-	}
-	c.locales[sf] = found
-	c.mu.Unlock()
-	return found, nil
 }
 
 func firstGenre(genres []string) string {
@@ -604,7 +623,7 @@ func (c *Client) fetchAlbumLyrics(ctx context.Context, user, sf, lyricsLang stri
 	address := c.api + "/v1/catalog/" + sf + "/albums/" + albumID + "?" + q.Encode()
 	fetched, err := c.fetchAlbumPages(ctx, user, address, q, wantTracks, c.decodeWithRetry)
 	if errors.Is(err, statusError(http.StatusNotFound)) {
-		if upc := strings.TrimSpace(album.UPC); upc != "" {
+		if candidates := upcCandidates(album.UPC); len(candidates) > 0 {
 			pageQ := q
 			uq := maps.Clone(q)
 			if enLoc, locErr := c.englishLocale(ctx, sf); locErr == nil && enLoc.tag != "" {
@@ -612,7 +631,7 @@ func (c *Client) fetchAlbumLyrics(ctx context.Context, user, sf, lyricsLang stri
 				pageQ.Set("l", enLoc.tag)
 				uq.Set("l", enLoc.tag)
 			}
-			uq.Set("filter[upc]", upc)
+			uq.Set("filter[upc]", strings.Join(candidates, ","))
 			address := c.api + "/v1/catalog/" + sf + "/albums?" + uq.Encode()
 			fetched, err = c.fetchAlbumPages(ctx, user, address, pageQ, wantTracks, c.decodeWithRetry)
 		}

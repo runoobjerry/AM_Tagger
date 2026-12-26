@@ -13,6 +13,8 @@ import (
 	"am-tagger/internal/config"
 )
 
+var ErrFormat = errors.New("unsupported lyrics format")
+
 type Batch struct {
 	Files    []File
 	Album    *applemusic.Album
@@ -73,7 +75,7 @@ func planLyrics(format, target string, l applemusic.Lyrics) ([]lyricFile, error)
 		return out, nil
 	default:
 		if l.Text != "" {
-			return nil, ErrPath
+			return nil, ErrFormat
 		}
 	}
 	return nil, nil

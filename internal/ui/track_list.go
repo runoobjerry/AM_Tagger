@@ -40,9 +40,10 @@ func (m *Model) table() {
 				}
 				return fmt.Sprintf("%s %d / %d", m.tr("files.selected"), n, len(m.Files.Get()))
 			}).Style(kit.TextCaption, kit.ToneSecondary, kit.Grow)
+			importDisabled := func() bool { return m.Importing.Get() || m.Writing.Get() }
 			kit.ButtonGroup(false,
-				kit.GroupItem(m.tr("files.importFiles"), lucide.Files(), func() { m.pick(false) }).Disabled(m.Importing.Get),
-				kit.GroupItem(m.tr("files.importFolder"), lucide.FolderOpen(), func() { m.pick(true) }).Disabled(m.Importing.Get),
+				kit.GroupItem(m.tr("files.importFiles"), lucide.Files(), func() { m.pick(false) }).Disabled(importDisabled),
+				kit.GroupItem(m.tr("files.importFolder"), lucide.FolderOpen(), func() { m.pick(true) }).Disabled(importDisabled),
 			)
 			kit.IconButton(m.tr("files.clear"), lucide.Trash2(), m.ClearFiles).Disabled(func() bool {
 				return len(m.Files.Get()) == 0 || m.Importing.Get() || m.Writing.Get()

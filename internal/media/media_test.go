@@ -460,3 +460,17 @@ func TestScanLocalMatchTags(t *testing.T) {
 		t.Fatalf("unexpected scanned values: %+v", v)
 	}
 }
+
+func TestUnsupportedLyricsFormatReturnsErrFormat(t *testing.T) {
+	b := sample(t, "track.m4a")
+	b.Settings.Download = true
+	b.Settings.Format = "unknown"
+	issues := b.Preflight()
+	if len(issues) != 1 || !errors.Is(issues[0].Err, ErrFormat) || errors.Is(issues[0].Err, ErrPath) {
+		t.Fatalf("expected ErrFormat from Preflight, got %+v", issues)
+	}
+	r := b.Write(t.Context(), nil)
+	if r.Failed != 1 || !errors.Is(r.Items[0].Err, ErrFormat) {
+		t.Fatalf("expected ErrFormat from Write, got %+v", r)
+	}
+}

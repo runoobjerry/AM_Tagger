@@ -28,7 +28,7 @@ type MatchQuery struct {
 // and returns the full album metadata via the shared fetch and cache pipeline.
 func (c *Client) Match(ctx context.Context, r Request, q MatchQuery) (*Album, error) {
 	if !region.MatchString(r.Region) {
-		return nil, ErrLink
+		return nil, ErrRegion
 	}
 	id := strings.TrimSpace(q.AlbumID)
 	upc := strings.TrimSpace(q.UPC)

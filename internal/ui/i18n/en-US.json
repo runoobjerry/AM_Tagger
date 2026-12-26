@@ -147,6 +147,7 @@
   "toast.writeCoverError": "Artwork download failed; write aborted.",
 
   "error.invalidTemplate": "Check template placeholders.",
+  "error.invalidFormat": "Unsupported lyrics format. Check lyrics settings.",
   "error.conflict": "Duplicate or existing target",
   "error.unsafe": "Unsafe path",
   "error.changed": "Source changed. Import it again.",
