@@ -91,9 +91,9 @@ func sampleFiles(album *applemusic.Album) []media.File {
 }
 
 func renderTheme(dark bool, album *applemusic.Album, cover *ui.Bitmap, outDir string) error {
-	name := "light"
+	name := config.ThemeLight
 	if dark {
-		name = "dark"
+		name = config.ThemeDark
 	}
 
 	settings := config.Defaults()
@@ -120,7 +120,7 @@ func renderTheme(dark bool, album *applemusic.Album, cover *ui.Bitmap, outDir st
 		Dark:   dark,
 		Locale: "zh-CN",
 		View: func(_ render.Frame) {
-			client := applemusic.NewClient(filepath.Join("tmp", "promo", "noop-cache"))
+			client := applemusic.NewClient(filepath.Join("tmp", "promo", "noop-token_cache.json"))
 			m := app.New(settings, filepath.Join("tmp", "promo", "noop-config.yaml"), "0.1.0", client, func(fn func()) { fn() })
 			m.URL.Set("https://beta.music.apple.com/cn/album/low-roar/905267810")
 			m.Album.Set(album)

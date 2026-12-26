@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -236,8 +237,8 @@ func TestAuth(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	dir := t.TempDir()
-	c := NewClient(dir)
+	cachePath := filepath.Join(t.TempDir(), "token_cache.json")
+	c := NewClient(cachePath)
 	c.web = server.URL
 	c.api = server.URL
 	ctx := t.Context()
@@ -247,7 +248,7 @@ func TestAuth(t *testing.T) {
 	if v, err := c.public(ctx); v != "eyJhABC.fake.sig" || err != nil {
 		t.Fatal(err)
 	}
-	c = NewClient(dir)
+	c = NewClient(cachePath)
 	c.web = server.URL
 	c.api = server.URL
 	if v, err := c.public(ctx); v != "eyJhABC.fake.sig" || err != nil || scripts.Load() != 1 {
@@ -615,11 +616,53 @@ func TestFetchLyricsUnauthorizedStopsWithoutRetryStorm(t *testing.T) {
 	if lyricsCalls.Load() != 1 {
 		t.Fatalf("expected single lyrics batch request when JWT unchanged, got %d lyrics calls", lyricsCalls.Load())
 	}
+	if browseCalls.Load() != 0 {
+		t.Fatalf("expected fresh public JWT to skip /us/browse scrape on user 401, got %d browse calls", browseCalls.Load())
+	}
 	c.mu.Lock()
 	cachedRegion := c.userRegion
 	c.mu.Unlock()
 	if cachedRegion != "" {
 		t.Fatalf("expected storefront cache cleared on 401, got %q", cachedRegion)
+	}
+}
+
+func TestValidateDistinguishesServerErrorFromInvalidToken(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+
+	now := time.Now()
+	c := NewClient("")
+	c.api = server.URL
+	c.web = server.URL
+	c.now = func() time.Time { return now }
+	c.token = tokenCache{JWT: "eyJ0eXAiCached.fake.sig", Expires: now.Add(time.Hour)}
+	c.userToken = "fiction"
+	c.userRegion = "jp"
+
+	sf, err := c.Validate(t.Context(), "fiction")
+	if err == nil || sf != "" {
+		t.Fatalf("expected error on 503, got sf=%q err=%v", sf, err)
+	}
+	c.mu.Lock()
+	cachedRegion := c.userRegion
+	c.mu.Unlock()
+	if cachedRegion != "jp" {
+		t.Fatalf("transient 503 must not clear cached storefront, got %q", cachedRegion)
+	}
+
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	before := calls.Load()
+	if _, err := c.Validate(canceled, "fiction"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+	if calls.Load() != before {
+		t.Fatalf("pre-canceled Validate must not send HTTP requests")
 	}
 }
 
@@ -652,9 +695,7 @@ func TestEnglishLocaleSingleflight(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make(chan error, workers)
 	for range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			loc, err := c.englishLocale(t.Context(), "jp")
 			if err != nil {
 				errs <- err
@@ -663,7 +704,7 @@ func TestEnglishLocaleSingleflight(t *testing.T) {
 			if loc.tag != "en-US" {
 				errs <- fmt.Errorf("got tag %q, want en-US", loc.tag)
 			}
-		}()
+		})
 	}
 	<-started
 	close(release)
@@ -720,7 +761,7 @@ func TestLyricsUPCFallbackUsesCandidates(t *testing.T) {
 	}
 }
 
-func TestEmptyLyricsTargetsCacheKeyMatchesUserLang(t *testing.T) {
+func TestEmptyLyricsTargetsHitsLyricsCache(t *testing.T) {
 	var storefrontCalls, catalogCalls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -745,13 +786,12 @@ func TestEmptyLyricsTargetsCacheKeyMatchesUserLang(t *testing.T) {
 	c.token = tokenCache{"eyJ0eXAi.fake.sig", now.Add(time.Hour)}
 	c.userToken = "fiction"
 	c.userRegion = "jp"
-	c.userLang = "ja-JP"
 
 	// First fetch caches metadata only.
 	if _, err := c.Fetch(t.Context(), Request{URL: website + "/us/album/55", Region: "us", User: "fiction", Lyrics: false}); err != nil {
 		t.Fatal(err)
 	}
-	// Second fetch hits empty lyrics targets branch and stores under resolved userLang.
+	// Second fetch hits empty lyrics targets branch and caches empty lyrics map.
 	if _, err := c.Fetch(t.Context(), Request{URL: website + "/us/album/55", Region: "us", User: "fiction", Lyrics: true}); err != nil {
 		t.Fatal(err)
 	}

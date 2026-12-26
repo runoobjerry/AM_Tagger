@@ -20,7 +20,7 @@ func newMatchTestClient(t *testing.T, apiHandler, searchHandler http.HandlerFunc
 	searchSrv := httptest.NewServer(searchHandler)
 	t.Cleanup(searchSrv.Close)
 
-	c := NewClient(t.TempDir())
+	c := NewClient("")
 	c.api = apiSrv.URL
 	c.search = searchSrv.URL
 	c.token = tokenCache{JWT: "eyJhbGciOiJFUzI1NiJ9.eyJleHAiOjQxMDI0NDQ4MDB9.sig", Expires: c.now().Add(time.Hour)}

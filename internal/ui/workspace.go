@@ -11,9 +11,12 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"am-tagger/internal/config"
 	"am-tagger/internal/ui/kit"
 	"am-tagger/internal/ui/lucide"
 )
+
+var catalogLocales = []string{"zh-Hans-CN", "zh-Hant-TW", "en-US", "ja-JP", "ko-KR", "fr-FR", "de-DE", "es-ES", "it-IT", "pt-BR"}
 
 //go:embed i18n/*.json
 var messages embed.FS
@@ -41,10 +44,10 @@ func (m *Model) View() {
 	ui.Watch(m.Theme.Get, func(v, _ string) {
 		src := mygo.ThemeSystem
 		switch v {
-		case "dark":
+		case config.ThemeDark:
 			ctx.SetTheme(dark)
 			src = mygo.ThemeDark
-		case "light":
+		case config.ThemeLight:
 			ctx.SetTheme(light)
 			src = mygo.ThemeLight
 		default:
@@ -129,7 +132,7 @@ func (m *Model) workspace() {
 			})
 			ui.Row().Style(kit.Row, s.Gap(6)).Children(func() {
 				ui.Text(m.tr("toolbar.locale")).Style(kit.TextCaption, kit.ToneSecondary)
-				kit.Select(m.Locale, []string{"zh-Hans-CN", "zh-Hant-TW", "en-US", "ja-JP", "ko-KR", "fr-FR", "de-DE", "es-ES", "it-IT", "pt-BR"}, nil).Style(s.MinWidth(124)).Disabled(m.Fetching).OnChange(m.regionChanged)
+				kit.Select(m.Locale, catalogLocales, nil).Style(s.MinWidth(124)).Disabled(m.Fetching).OnChange(m.regionChanged)
 			})
 			kit.Separator()
 			ui.Row().Style(kit.Row, s.Gap(2)).Children(func() {

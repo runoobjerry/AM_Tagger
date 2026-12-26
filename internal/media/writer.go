@@ -56,21 +56,21 @@ type job struct {
 func planLyrics(format, target string, l applemusic.Lyrics) ([]lyricFile, error) {
 	stem := strings.TrimSuffix(target, filepath.Ext(target))
 	switch format {
-	case "lrc":
+	case config.LyricsFormatLRC:
 		if l.Text != "" {
-			return []lyricFile{{name: stem + ".lrc", format: "lrc"}}, nil
+			return []lyricFile{{name: stem + ".lrc", format: config.LyricsFormatLRC}}, nil
 		}
-	case "ttml":
+	case config.LyricsFormatTTML:
 		if l.ValidTTML() {
-			return []lyricFile{{name: stem + ".ttml", format: "ttml"}}, nil
+			return []lyricFile{{name: stem + ".ttml", format: config.LyricsFormatTTML}}, nil
 		}
-	case "both":
+	case config.LyricsFormatBoth:
 		var out []lyricFile
 		if l.Text != "" {
-			out = append(out, lyricFile{name: stem + ".lrc", format: "lrc"})
+			out = append(out, lyricFile{name: stem + ".lrc", format: config.LyricsFormatLRC})
 		}
 		if l.ValidTTML() {
-			out = append(out, lyricFile{name: stem + ".ttml", format: "ttml"})
+			out = append(out, lyricFile{name: stem + ".ttml", format: config.LyricsFormatTTML})
 		}
 		return out, nil
 	default:

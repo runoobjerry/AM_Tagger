@@ -21,7 +21,7 @@ flowchart LR
   AM --> AppleAPI["Apple Music / iTunes API"]
   AM --> CDN["Apple 封面 CDN"]
   AM --> Cfg
-  Cfg --> YAML["config.yaml / public.yaml"]
+  Cfg --> Storage["config.yaml / .runtime/token_cache.json"]
 ```
 
 界面布局、组件规范与交互细节见 [UI 设计与交互指南](UI_DESIGN.md)；本地构建与校验流程见[开发与发布](DEVELOPMENT.md)；数据目录位置与日志排查见[发布包启动与日志](LAUNCHER.md)。
@@ -34,7 +34,7 @@ flowchart LR
 | 原生工作台 | [`internal/ui/state.go`](../internal/ui/state.go)、[`workspace.go`](../internal/ui/workspace.go) | 管理响应式信号状态、文件队列交互、槽位派生预览与后台任务编排（内部源码地图见 [UI 设计与交互指南](UI_DESIGN.md)） |
 | 媒体处理 | [`internal/media/scanner.go`](../internal/media/scanner.go)、[`writer.go`](../internal/media/writer.go) | 扫描与排序音频、与曲目逐槽位配对、校验路径安全、渲染文件名与标签映射并执行隔离写入与发布 |
 | Apple Music 客户端 | [`internal/applemusic/auth.go`](../internal/applemusic/auth.go)、[`client.go`](../internal/applemusic/client.go)、[`cover.go`](../internal/applemusic/cover.go)、[`match.go`](../internal/applemusic/match.go)、[`lyrics.go`](../internal/applemusic/lyrics.go) | 抓取与刷新公开 JWT、校验订阅归属区、解析专辑链接与本地反查、并发拉取多区域目录与制作人员、下载专辑封面并批量拉取与转换歌词 |
-| 配置与目录 | [`internal/config/store.go`](../internal/config/store.go) | 定位跨平台数据目录（支持 `AM_TAGGER_HOME` 隔离），原子读写 `config.yaml` 与缓存 YAML |
+| 配置与目录 | [`internal/config/store.go`](../internal/config/store.go) | 定位数据基准目录（macOS 为 `~/Library/Application Support/AM Tagger`，Windows 为主程序同目录，支持 `AM_TAGGER_HOME` 隔离），原子读写 `config.yaml` 与 `.runtime` 下的 JSON 缓存 |
 
 ### 依赖约束
 
@@ -47,7 +47,7 @@ flowchart LR
 | 状态 | 所属位置 | 生命周期 |
 | --- | --- | --- |
 | 用户偏好与订阅令牌 | [`config`](../internal/config/store.go)（`config.yaml`） | 原子保存至本地配置目录，跨会话持久化；文件缺失时写入默认配置 |
-| Apple Music 公开 JWT | [`applemusic.Client`](../internal/applemusic/auth.go)（内存与 `public.yaml`） | 有效期 24 小时；接口返回 HTTP 401 时经 `singleflight` 合并刷新并重试一次 |
+| Apple Music 公开 JWT | [`applemusic.Client`](../internal/applemusic/auth.go)（内存与 `.runtime/token_cache.json`） | 有效期 24 小时；接口返回 HTTP 401 时经 `singleflight` 合并刷新并重试一次 |
 | 订阅归属区、区域英文语言、最近专辑元数据与歌词缓存 | [`applemusic.Client`](../internal/applemusic/client.go) | 进程内受互斥锁与代次（`generation`）围栏保护；元数据与歌词分离缓存（有效期 10 分钟），写入结束后清空 |
 | 文件队列、选中项、预览专辑、缩略封面、槽位派生值与弹窗状态 | [`ui.Model`](../internal/ui/state.go)（MyGo 信号与 `Memo`） | 单窗口内存态；后台结果经 `Window.Update` 提交，切换区域或语言以及写入结束后释放预览 |
 | 写入批次快照、原图封面与执行进度 | [`media.Batch`](../internal/media/writer.go) 与写入协程 | 单次写入独占快照，不受写入期间界面改动影响；结束后释放并重扫已发布文件 |
@@ -63,7 +63,7 @@ flowchart TB
   Cache -->|未命中或部分命中| Fetch["errgroup 并发拉取"]
   Fetch --> Catalog["目标区目录（曲目顺序、本地化名称与流派）"]
   Fetch --> Credits["目标区英文目录（制作人员英文角色）"]
-  Fetch --> Account["订阅归属区与默认语言（仅勾选歌词且有令牌时）"]
+  Fetch --> Account["订阅归属区（仅勾选歌词且有令牌时）"]
   Catalog --> MergeMeta["合并元数据并按代次缓存"]
   Credits --> MergeMeta
   MergeMeta --> Lyrics["按需按归属区批量拉取歌词（HTTP 404 时按 UPC 回退）并缓存"]
@@ -114,7 +114,7 @@ flowchart TB
 - **预览严格只读**：导入扫描、排序、拖拽、拉取元数据与预览均不修改本地媒体文件。
 - **安全写入边界**：未开启「写入前清空全部旧标签」时严禁抹除未勾选字段；音频重命名严禁覆盖已有目标文件；所有路径操作受根目录相对路径约束，逐级路径分量检查并拒绝符号链接与 Windows 重解析点，同时通过文件句柄核对身份、大小与修改时间。
 - **槽位配对契约**：本地文件与专辑非视频曲目按列表顺序逐槽位配对；取消勾选仅跳过当前行写入，不改变后续曲目的配对关系。
-- **凭据与隐私隔离**：配置与公开令牌缓存以明文 YAML 保存在本地数据目录；严禁将真实 `mediaUserToken`、账号信息或私有响应写入日志、错误提示、测试夹具或代码提交。
+- **凭据与隐私隔离**：配置（`config.yaml`）与公开令牌缓存（`.runtime/token_cache.json`）以明文保存在本地数据目录；严禁将真实 `mediaUserToken`、账号信息或私有响应写入日志、错误提示、测试夹具或代码提交。
 - **原生 UI 线程与功耗约束**：主视图仅挂载一次，状态由信号驱动，跨 goroutine 更新经 `Window.Update` 批处理；禁止常驻无限循环动画或高频轮询，避免窗口静置时产生额外负载。
 
 ## 能力边界

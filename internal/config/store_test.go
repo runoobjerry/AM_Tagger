@@ -2,7 +2,6 @@ package config
 
 import (
 	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -13,7 +12,7 @@ func TestStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := filepath.Join(dirs.Config, "config.yaml")
+	p := dirs.Config
 	s, err := Load(p)
 	if err != nil || !reflect.DeepEqual(s, Defaults()) {
 		t.Fatal(err)
@@ -29,10 +28,20 @@ func TestStore(t *testing.T) {
 	if got, err := Load(p); err != nil || !reflect.DeepEqual(s, got) {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(p, []byte("theme: dark\nformat: txt\nfields:\n  title: false\n"), 0o600); err != nil {
+	if err = os.WriteFile(p, []byte("theme: dark\nformat: ttml\nfields:\n  title: false\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := Load(p); err != nil || got.Theme != "dark" || got.Format != "lrc" || got.Fields["title"] || !got.Fields["artist"] || !got.LyricsSyllable {
+	if got, err := Load(p); err != nil || got.Theme != ThemeDark || got.Format != LyricsFormatTTML || got.Fields["title"] || !got.Fields["artist"] || !got.LyricsSyllable {
 		t.Fatal(err)
+	}
+}
+
+func TestResolveLyricsLocale(t *testing.T) {
+	if got := ResolveLyricsLocale("   ", " zh-Hans-CN "); got != "zh-Hans-CN" {
+		t.Fatalf("whitespace lyricsLocale = %q, want zh-Hans-CN", got)
+	}
+	s := Settings{Locale: "zh-Hans-CN", LyricsLocale: " ja-JP "}
+	if got := s.EffectiveLyricsLocale(); got != "ja-JP" {
+		t.Fatalf("EffectiveLyricsLocale = %q, want ja-JP", got)
 	}
 }

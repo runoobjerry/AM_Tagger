@@ -8,6 +8,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"am-tagger/internal/config"
 	"am-tagger/internal/ui/kit"
 	"am-tagger/internal/ui/lucide"
 )
@@ -44,7 +45,7 @@ func (m *Model) settings(closeDialog func()) {
 	ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(520), s.Gap(24)).Children(func() {
 		kit.FormSection(lucide.SlidersHorizontal(), m.tr("settings.general"), func() {
 			kit.FormRow(m.tr("settings.theme"), m.tr("settings.themeDesc"), func() {
-				kit.Segmented(m.Theme, false, []string{"system", "light", "dark"}, func(v string) string {
+				kit.Segmented(m.Theme, false, config.Themes, func(v string) string {
 					return m.tr("settings.theme." + v)
 				}).OnChange(m.save)
 			})

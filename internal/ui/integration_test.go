@@ -94,7 +94,7 @@ func TestAlbumToDisk(t *testing.T) {
 	settings.Download = true
 	settings.Rename = true
 	q := make(chan func())
-	m := ui.New(settings, filepath.Join(root, "config.yaml"), "dev", applemusic.NewClient(root), func(fn func()) { q <- fn })
+	m := ui.New(settings, filepath.Join(root, "config.yaml"), "dev", applemusic.NewClient(filepath.Join(root, "token_cache.json")), func(fn func()) { q <- fn })
 	tt := native.NewTester(m.View, 1280, 800)
 	defer tt.Close()
 	step := func() {

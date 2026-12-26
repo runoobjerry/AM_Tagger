@@ -34,7 +34,7 @@ const (
 //nolint:gocyclo,funlen // declarative MyGo view mounts derived preview signals in a single pass
 func (m *Model) preview() {
 	tab := ui.NewSignal(0)
-	previewFmt := ui.NewSignal("lrc")
+	previewFmt := ui.NewSignal(config.LyricsFormatLRC)
 	current := ui.NewMemoFunc(func() media.Slot {
 		return m.Current()
 	}, func(a, b media.Slot) bool {
@@ -87,8 +87,8 @@ func (m *Model) preview() {
 			}
 			ui.ScrollView().Style(kit.Grow, s.Width(s.Fill), s.Gap(6)).Children(func() {
 				if pm == previewLyrics {
-					ui.Show(func() bool { return m.Format.Get() == "both" }, func() {
-						kit.Segmented(previewFmt, true, []string{"lrc", "ttml"}, func(v string) string {
+					ui.Show(func() bool { return m.Format.Get() == config.LyricsFormatBoth }, func() {
+						kit.Segmented(previewFmt, true, []string{config.LyricsFormatLRC, config.LyricsFormatTTML}, func(v string) string {
 							return m.tr("lyrics.format." + v)
 						})
 					})
@@ -98,13 +98,10 @@ func (m *Model) preview() {
 							return ""
 						}
 						format := m.Format.Get()
-						if format == "both" {
+						if format == config.LyricsFormatBoth {
 							format = previewFmt.Get()
 						}
-						lang := m.LyricsLocale.Get()
-						if lang == "" {
-							lang = m.Locale.Get()
-						}
+						lang := config.ResolveLyricsLocale(m.LyricsLocale.Get(), m.Locale.Get())
 						text := slot.Track.Lyrics.Render(applemusic.LyricsRenderOptions{
 							Format:     format,
 							Syllable:   m.LyricsSyllable.Get(),

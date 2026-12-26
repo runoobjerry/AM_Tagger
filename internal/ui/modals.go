@@ -121,14 +121,14 @@ func (m *Model) templateModal(closeDialog func()) {
 	})
 }
 
-var lyricsLocales = []string{"", "zh-Hans-CN", "zh-Hant-TW", "en-US", "ja-JP", "ko-KR", "fr-FR", "de-DE", "es-ES", "it-IT", "pt-BR"}
+var lyricsLocales = append([]string{""}, catalogLocales...)
 
 func (m *Model) lyricsModal(closeDialog func()) {
 	kit.ModalHeader(lucide.ListMusic(), m.tr("lyrics.title"), m.tr("common.close"), closeDialog, nil)
 	ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(520), s.Gap(24)).Children(func() {
 		kit.FormSection(lucide.FileMusic(), m.tr("lyrics.exportSection"), func() {
 			kit.FormRow(m.tr("lyrics.format"), m.tr("lyrics.formatDesc"), func() {
-				kit.Select(m.Format, []string{"lrc", "ttml", "both"}, func(v string) string {
+				kit.Select(m.Format, config.LyricsFormats, func(v string) string {
 					return m.tr("lyrics.format." + v)
 				}).Style(s.Width(180)).OnChange(m.save)
 			})
@@ -151,7 +151,7 @@ func (m *Model) lyricsModal(closeDialog func()) {
 				}).Style(s.Width(180)).OnChange(m.save)
 			})
 			kit.FormRow(m.tr("lyrics.extra"), m.tr("lyrics.extraDesc"), func() {
-				kit.Select(m.LyricsExtra, []string{"none", "translation", "transliteration", "both"}, func(v string) string {
+				kit.Select(m.LyricsExtra, config.LyricsExtras, func(v string) string {
 					return m.tr("lyrics.extra." + v)
 				}).Style(s.Width(180)).OnChange(m.save)
 			})

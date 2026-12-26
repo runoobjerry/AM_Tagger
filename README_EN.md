@@ -71,13 +71,13 @@ Sections: [Screenshots](#screenshots) · [Features](#features) · [Compatibility
 ### Exiting, Data Directories & Upgrading
 
 - Closing the window while writing triggers cancellation and waits for the current track to finish; remaining pending tracks are counted as skipped.
-- Default data directories are listed below. You can also set the `AM_TAGGER_HOME` environment variable to isolate data under a custom directory (`config`, `cache`, and `logs` subdirectories):
+- Default data directories are listed below (`~/Library/Application Support/AM Tagger/` on macOS, alongside the executable on Windows). You can also set the `AM_TAGGER_HOME` environment variable to isolate data under a custom base directory:
 
 | Purpose | macOS | Windows |
 | --- | --- | --- |
-| Configuration & token | `~/Library/Application Support/AM Tagger/config.yaml` | `%AppData%\AM Tagger\config.yaml` |
-| Public token cache | `~/Library/Caches/AM Tagger/public.yaml` | `%LocalAppData%\AM Tagger\Cache\public.yaml` |
-| Runtime log | `~/Library/Logs/AM Tagger/app.log` | `%LocalAppData%\AM Tagger\Logs\app.log` |
+| Configuration & token | `~/Library/Application Support/AM Tagger/config.yaml` | `<app dir>\config.yaml` |
+| Public token cache | `~/Library/Application Support/AM Tagger/.runtime/token_cache.json` | `<app dir>\.runtime\token_cache.json` |
+| Runtime log | `~/Library/Application Support/AM Tagger/.runtime/logs/app.log` | `<app dir>\.runtime\logs\app.log` |
 
 To upgrade, quit any running instance and replace the app or executable with the new version. See [Launcher & Logs](docs/LAUNCHER.md) for detailed setup, isolated runs, and troubleshooting.
 

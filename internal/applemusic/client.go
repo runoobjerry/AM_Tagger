@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"golang.org/x/sync/errgroup"
+
+	"am-tagger/internal/config"
 )
 
 type (
@@ -111,13 +113,10 @@ func (c *Client) Fetch(ctx context.Context, r Request) (*Album, error) {
 }
 
 func (c *Client) fetchResolved(ctx context.Context, r Request, id string, preloaded *resource) (*Album, error) {
-	lyricsLang := strings.TrimSpace(r.LyricsLocale)
-	if lyricsLang == "" {
-		lyricsLang = strings.TrimSpace(r.Locale)
-	}
+	lyricsLang := config.ResolveLyricsLocale(r.LyricsLocale, r.Locale)
 	mk := metaKey{ID: id, Region: r.Region, Locale: r.Locale}
 	lk := lyricsKey{ID: id, User: strings.TrimSpace(r.User), Lang: lyricsLang, Syllable: r.LyricsSyllable}
-	base, trackLyrics, lk, gen := c.lookupCache(mk, lk, r.Lyrics)
+	base, trackLyrics, gen := c.lookupCache(mk, lk, r.Lyrics)
 
 	needMeta := base == nil
 	needLyrics := r.Lyrics && lk.User != "" && trackLyrics == nil
@@ -145,7 +144,7 @@ func (c *Client) fetchResolved(ctx context.Context, r Request, id string, preloa
 	return withLyrics(base, trackLyrics), nil
 }
 
-func (c *Client) lookupCache(mk metaKey, lk lyricsKey, wantLyrics bool) (*Album, map[string]Lyrics, lyricsKey, uint64) {
+func (c *Client) lookupCache(mk metaKey, lk lyricsKey, wantLyrics bool) (*Album, map[string]Lyrics, uint64) {
 	now := c.now()
 	var base *Album
 	var trackLyrics map[string]Lyrics
@@ -159,9 +158,6 @@ func (c *Client) lookupCache(mk metaKey, lk lyricsKey, wantLyrics bool) (*Album,
 		cleared = true
 	}
 	if wantLyrics && lk.User != "" {
-		if lk.Lang == "" && c.userToken == lk.User && c.userLang != "" {
-			lk.Lang = c.userLang
-		}
 		if c.lastLyrics != nil && c.lastLyrics.key == lk && now.Before(c.lastLyrics.expires) {
 			trackLyrics = c.lastLyrics.lyrics
 		} else if c.lastLyrics != nil {
@@ -178,15 +174,13 @@ func (c *Client) lookupCache(mk metaKey, lk lyricsKey, wantLyrics bool) (*Album,
 		gen = c.generation
 	}
 	c.mu.Unlock()
-	return base, trackLyrics, lk, gen
+	return base, trackLyrics, gen
 }
 
-func (c *Client) storeLyrics(lk lyricsKey, lang string, gen uint64, lyrics map[string]Lyrics) {
-	storeKey := lk
-	storeKey.Lang = lang
+func (c *Client) storeLyrics(lk lyricsKey, gen uint64, lyrics map[string]Lyrics) {
 	c.mu.Lock()
 	if gen == c.generation {
-		c.lastLyrics = &lyricsEntry{storeKey, c.now().Add(10 * time.Minute), lyrics}
+		c.lastLyrics = &lyricsEntry{lk, c.now().Add(10 * time.Minute), lyrics}
 	}
 	c.mu.Unlock()
 }
@@ -194,7 +188,7 @@ func (c *Client) storeLyrics(lk lyricsKey, lang string, gen uint64, lyrics map[s
 func (c *Client) fetchMissing(ctx context.Context, r Request, mk metaKey, lk lyricsKey, cachedBase *Album, preloaded *resource, needMeta, needLyrics bool, gen uint64) (*Album, map[string]Lyrics, error) {
 	if !needMeta && needLyrics && len(lyricsTargets(cachedBase.Tracks)) == 0 {
 		empty := map[string]Lyrics{}
-		c.storeLyrics(lk, lk.Lang, gen, empty)
+		c.storeLyrics(lk, gen, empty)
 		return cachedBase, empty, nil
 	}
 	if _, err := c.public(ctx); err != nil {
@@ -202,7 +196,7 @@ func (c *Client) fetchMissing(ctx context.Context, r Request, mk metaKey, lk lyr
 	}
 	var local, en resource
 	var reuseLocal, creditsUnavailable bool
-	var subSF, subLang string
+	var subSF string
 	group, gctx := errgroup.WithContext(ctx)
 	if needMeta {
 		if preloaded != nil {
@@ -235,7 +229,9 @@ func (c *Client) fetchMissing(ctx context.Context, r Request, mk metaKey, lk lyr
 	}
 	if needLyrics {
 		group.Go(func() error {
-			subSF, subLang = c.storefrontInfo(gctx, lk.User, false)
+			if sf, err := c.storefrontInfo(gctx, lk.User, false); err == nil {
+				subSF = sf
+			}
 			return nil
 		})
 	}
@@ -263,13 +259,9 @@ func (c *Client) fetchMissing(ctx context.Context, r Request, mk metaKey, lk lyr
 	}
 	var trackLyrics map[string]Lyrics
 	if needLyrics && subSF != "" {
-		lang := lk.Lang
-		if lang == "" {
-			lang = subLang
-		}
-		if fetched, ok := c.fetchAlbumLyrics(ctx, lk.User, subSF, lang, lk.Syllable, lk.ID, base); ok {
+		if fetched, ok := c.fetchAlbumLyrics(ctx, lk.User, subSF, lk.Lang, lk.Syllable, lk.ID, base); ok {
 			trackLyrics = fetched
-			c.storeLyrics(lk, lang, gen, trackLyrics)
+			c.storeLyrics(lk, gen, trackLyrics)
 		}
 	}
 	return base, trackLyrics, nil
@@ -284,14 +276,14 @@ type resource struct {
 	ID, Type   string
 	Attributes struct {
 		Name, ArtistName, ReleaseDate, RecordLabel, Copyright, UPC, ComposerName, ISRC, ContentRating string
-		TTMLLocalizations                                                              string `json:"ttmlLocalizations"`
-		TTML                                                                           string `json:"ttml"`
-		Text                                                                           string `json:"text"`
-		GenreNames, RoleNames                                                          []string
-		Artwork                                                                        Artwork
-		TrackNumber, DiscNumber                                                        int
-		HasLyrics                                                                      *bool `json:"hasLyrics"`
-		HasTimeSyncedLyrics                                                            *bool `json:"hasTimeSyncedLyrics"`
+		TTMLLocalizations                                                                             string `json:"ttmlLocalizations"`
+		TTML                                                                                          string `json:"ttml"`
+		Text                                                                                          string `json:"text"`
+		GenreNames, RoleNames                                                                         []string
+		Artwork                                                                                       Artwork
+		TrackNumber, DiscNumber                                                                       int
+		HasLyrics                                                                                     *bool `json:"hasLyrics"`
+		HasTimeSyncedLyrics                                                                           *bool `json:"hasTimeSyncedLyrics"`
 	}
 	Relationships map[string]collection
 }
@@ -427,15 +419,13 @@ func (c *Client) englishLocale(ctx context.Context, sf string) (storefrontLocale
 		return loc, nil
 	}
 	c.mu.Unlock()
-	ch := c.flight.DoChan("locale:"+sf, func() (any, error) {
+	return flightDo(ctx, &c.flight, "locale:"+sf, func(fctx context.Context) (storefrontLocale, error) {
 		c.mu.Lock()
 		if loc, ok := c.locales[sf]; ok {
 			c.mu.Unlock()
 			return loc, nil
 		}
 		c.mu.Unlock()
-		fctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
 		var res struct {
 			Data []struct {
 				Attributes struct {
@@ -473,15 +463,6 @@ func (c *Client) englishLocale(ctx context.Context, sf string) (storefrontLocale
 		c.mu.Unlock()
 		return found, nil
 	})
-	select {
-	case <-ctx.Done():
-		return storefrontLocale{}, ctx.Err()
-	case r := <-ch:
-		if r.Err != nil {
-			return storefrontLocale{}, r.Err
-		}
-		return r.Val.(storefrontLocale), nil
-	}
 }
 
 func firstGenre(genres []string) string {

@@ -1,44 +1,78 @@
 package config
 
 import (
+	"cmp"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
-type Paths struct{ Config, Cache, Logs string }
+type Paths struct {
+	Config     string
+	TokenCache string
+	Log        string
+}
+
+func defaultBaseDir() (string, error) {
+	if runtime.GOOS == "darwin" {
+		conf, err := os.UserConfigDir()
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(conf, "AM Tagger"), nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Dir(exe), nil
+}
 
 func Directories(base string) (Paths, error) {
 	if base == "" {
 		base = os.Getenv("AM_TAGGER_HOME")
 	}
-	if base != "" {
-		return Paths{filepath.Join(base, "config"), filepath.Join(base, "cache"), filepath.Join(base, "logs")}, nil
+	if base == "" {
+		var err error
+		base, err = defaultBaseDir()
+		if err != nil {
+			return Paths{}, err
+		}
 	}
-	conf, err := os.UserConfigDir()
-	if err != nil {
-		return Paths{}, err
-	}
-	cache, err := os.UserCacheDir()
-	if err != nil {
-		return Paths{}, err
-	}
-	logs := filepath.Join(cache, "AM Tagger", "Logs")
-	cache = filepath.Join(cache, "AM Tagger")
-	if runtime.GOOS == "darwin" {
-		logs = filepath.Join(filepath.Dir(filepath.Dir(cache)), "Logs", "AM Tagger")
-	} else {
-		cache = filepath.Join(cache, "Cache")
-	}
-	return Paths{filepath.Join(conf, "AM Tagger"), cache, logs}, nil
+	runtimeDir := filepath.Join(base, ".runtime")
+	return Paths{
+		Config:     filepath.Join(base, "config.yaml"),
+		TokenCache: filepath.Join(runtimeDir, "token_cache.json"),
+		Log:        filepath.Join(runtimeDir, "logs", "app.log"),
+	}, nil
 }
 
+const (
+	ThemeSystem = "system"
+	ThemeLight  = "light"
+	ThemeDark   = "dark"
+
+	LyricsFormatLRC  = "lrc"
+	LyricsFormatTTML = "ttml"
+	LyricsFormatBoth = "both"
+
+	LyricsExtraNone            = "none"
+	LyricsExtraTranslation     = "translation"
+	LyricsExtraTransliteration = "transliteration"
+	LyricsExtraBoth            = "both"
+)
+
 var (
-	Fields  = []string{"title", "artist", "album", "album_artist", "composer", "genre", "date", "track", "disc", "isrc", "upc", "label", "copyright", "cover", "lyrics", "credits"}
-	Columns = []string{"filename", "title", "artist", "album", "album_artist", "genre", "year", "track", "track_total", "disc", "disc_total"}
+	Fields        = []string{"title", "artist", "album", "album_artist", "composer", "genre", "date", "track", "disc", "isrc", "upc", "label", "copyright", "cover", "lyrics", "credits"}
+	Columns       = []string{"filename", "title", "artist", "album", "album_artist", "genre", "year", "track", "track_total", "disc", "disc_total"}
+	Themes        = []string{ThemeSystem, ThemeLight, ThemeDark}
+	LyricsFormats = []string{LyricsFormatLRC, LyricsFormatTTML, LyricsFormatBoth}
+	LyricsExtras  = []string{LyricsExtraNone, LyricsExtraTranslation, LyricsExtraTransliteration, LyricsExtraBoth}
 )
 
 type Settings struct {
@@ -53,17 +87,25 @@ type Settings struct {
 	Fields, Columns                      map[string]bool
 }
 
+func ResolveLyricsLocale(lyricsLocale, locale string) string {
+	return cmp.Or(strings.TrimSpace(lyricsLocale), strings.TrimSpace(locale))
+}
+
+func (s Settings) EffectiveLyricsLocale() string {
+	return ResolveLyricsLocale(s.LyricsLocale, s.Locale)
+}
+
 func Defaults() Settings {
 	s := Settings{
-		Theme:          "system",
+		Theme:          ThemeSystem,
 		Language:       "zh-CN",
 		Region:         "sg",
 		Locale:         "zh-Hans-CN",
 		Template:       "{track:02d} - {title}",
-		Format:         "lrc",
+		Format:         LyricsFormatLRC,
 		LyricsSyllable: true,
 		LyricsLocale:   "",
-		LyricsExtra:    "translation",
+		LyricsExtra:    LyricsExtraTranslation,
 		LyricsReplace:  true,
 		Fields:         map[string]bool{},
 		Columns:        map[string]bool{},
@@ -90,19 +132,36 @@ func Load(path string) (Settings, error) {
 	if yaml.Unmarshal(b, &s) != nil || s.Fields == nil || s.Columns == nil {
 		return Settings{}, errors.New("invalid configuration")
 	}
-	if s.Format == "txt" {
-		s.Format = "lrc"
-	}
 	return s, nil
 }
 
-func Save(path string, value any) error {
-	data, err := yaml.Marshal(value)
+func Save(path string, s Settings) error {
+	data, err := yaml.Marshal(s)
 	if err != nil {
 		return err
 	}
+	return writeAtomic(path, data)
+}
+
+func LoadJSON(path string, dst any) error {
+	data, err := os.ReadFile(path) //nolint:gosec // G304: path is a resolved local runtime file path
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, dst)
+}
+
+func SaveJSON(path string, value any) error {
+	data, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeAtomic(path, append(data, '\n'))
+}
+
+func writeAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
-	if err = os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	f, err := os.CreateTemp(dir, ".am-*")

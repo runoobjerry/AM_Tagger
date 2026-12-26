@@ -71,13 +71,13 @@
 ### 退出、数据目录与升级
 
 - 正在写入时关闭窗口会触发取消并等待当前曲目完成，待处理曲目计入跳过。
-- 默认数据目录如下；也可通过环境变量 `AM_TAGGER_HOME` 指定独立目录（下设 `config`、`cache`、`logs` 子目录）：
+- 默认数据目录如下（macOS 位于 `~/Library/Application Support/AM Tagger/`，Windows 位于主程序同目录）；也可通过环境变量 `AM_TAGGER_HOME` 指定独立基准目录：
 
 | 用途 | macOS | Windows |
 | --- | --- | --- |
-| 配置与订阅令牌 | `~/Library/Application Support/AM Tagger/config.yaml` | `%AppData%\AM Tagger\config.yaml` |
-| 公开令牌缓存 | `~/Library/Caches/AM Tagger/public.yaml` | `%LocalAppData%\AM Tagger\Cache\public.yaml` |
-| 运行日志 | `~/Library/Logs/AM Tagger/app.log` | `%LocalAppData%\AM Tagger\Logs\app.log` |
+| 配置与订阅令牌 | `~/Library/Application Support/AM Tagger/config.yaml` | `<程序目录>\config.yaml` |
+| 公开令牌缓存 | `~/Library/Application Support/AM Tagger/.runtime/token_cache.json` | `<程序目录>\.runtime\token_cache.json` |
+| 运行日志 | `~/Library/Application Support/AM Tagger/.runtime/logs/app.log` | `<程序目录>\.runtime\logs\app.log` |
 
 升级时先退出正在运行的实例，再替换为新版本程序即可。详细安装、隔离运行与故障排查见[发布包启动与日志](docs/LAUNCHER.md)。
 

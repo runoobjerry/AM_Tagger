@@ -8,24 +8,22 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"golang.org/x/sync/singleflight"
-	"gopkg.in/yaml.v3"
 
 	"am-tagger/internal/config"
 )
 
 const (
-	website   = "https://music.apple.com"
-	api       = "https://amp-api.music.apple.com"
-	searchAPI = "https://itunes.apple.com"
-	userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15"
+	website           = "https://music.apple.com"
+	api               = "https://amp-api.music.apple.com"
+	searchAPI         = "https://itunes.apple.com"
+	userAgent         = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15"
+	publicFreshWindow = 5 * time.Minute
 )
 
 var (
@@ -45,18 +43,18 @@ func (s statusError) Unwrap() error { return ErrRequest }
 type Client struct {
 	http                        *http.Client
 	web, api, search, cachePath string
-	now                 func() time.Time
-	retryBase           time.Duration
-	flight              singleflight.Group
-	mu                  sync.Mutex
-	token               tokenCache
-	userToken           string
-	userRegion          string
-	userLang            string
-	locales             map[string]storefrontLocale
-	lastMeta            *metaEntry
-	lastLyrics          *lyricsEntry
-	generation          uint64
+	now                         func() time.Time
+	retryBase                   time.Duration
+	flight                      singleflight.Group
+	mu                          sync.Mutex
+	token                       tokenCache
+	tokenFreshUntil             time.Time
+	userToken                   string
+	userRegion                  string
+	locales                     map[string]storefrontLocale
+	lastMeta                    *metaEntry
+	lastLyrics                  *lyricsEntry
+	generation                  uint64
 }
 
 type storefrontLocale struct {
@@ -65,12 +63,12 @@ type storefrontLocale struct {
 }
 
 type tokenCache struct {
-	JWT     string
-	Expires time.Time
+	JWT     string    `json:"jwt"`
+	Expires time.Time `json:"expires"`
 }
 
-func NewClient(cacheDir string) *Client {
-	c := &Client{web: website, api: api, search: searchAPI, now: time.Now, retryBase: 200 * time.Millisecond}
+func NewClient(tokenCachePath string) *Client {
+	c := &Client{web: website, api: api, search: searchAPI, now: time.Now, retryBase: 200 * time.Millisecond, cachePath: tokenCachePath}
 	c.http = &http.Client{
 		Timeout: 25 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -81,10 +79,46 @@ func NewClient(cacheDir string) *Client {
 			return nil
 		},
 	}
-	if cacheDir != "" {
-		c.cachePath = filepath.Join(cacheDir, "public.yaml")
-	}
 	return c
+}
+
+func flightDo[T any](ctx context.Context, g *singleflight.Group, key string, fn func(context.Context) (T, error)) (T, error) {
+	if err := ctx.Err(); err != nil {
+		var zero T
+		return zero, err
+	}
+	ch := g.DoChan(key, func() (any, error) {
+		fctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		return fn(fctx)
+	})
+	select {
+	case <-ctx.Done():
+		var zero T
+		return zero, ctx.Err()
+	case r := <-ch:
+		if r.Err != nil {
+			var zero T
+			return zero, r.Err
+		}
+		v, _ := r.Val.(T)
+		return v, nil
+	}
+}
+
+func (c *Client) markPublicFresh(token string) {
+	c.mu.Lock()
+	if c.token.JWT == token {
+		c.tokenFreshUntil = c.now().Add(publicFreshWindow)
+	}
+	c.mu.Unlock()
+}
+
+func (c *Client) isPublicFresh(token string) bool {
+	c.mu.Lock()
+	fresh := c.token.JWT == token && c.now().Before(c.tokenFreshUntil)
+	c.mu.Unlock()
+	return fresh
 }
 
 func (c *Client) do(ctx context.Context, address, bearer, user string) (*http.Response, error) {
@@ -151,7 +185,14 @@ func (c *Client) apiDecode(ctx context.Context, address, user string, dst any) e
 		return err
 	}
 	err = c.decode(ctx, address, token, user, dst)
+	if err == nil {
+		c.markPublicFresh(token)
+		return nil
+	}
 	if !errors.Is(err, statusError(http.StatusUnauthorized)) {
+		return err
+	}
+	if user != "" && c.isPublicFresh(token) {
 		return err
 	}
 	refreshed, refreshErr := c.refreshPublic(ctx, token)
@@ -161,7 +202,11 @@ func (c *Client) apiDecode(ctx context.Context, address, user string, dst any) e
 	if refreshed == token {
 		return err
 	}
-	return c.decode(ctx, address, refreshed, user, dst)
+	if err = c.decode(ctx, address, refreshed, user, dst); err == nil {
+		c.markPublicFresh(refreshed)
+		return nil
+	}
+	return err
 }
 
 func (c *Client) findJWT(ctx context.Context, address string) (string, error) {
@@ -215,13 +260,13 @@ func (c *Client) refreshPublic(ctx context.Context, stale string) (string, error
 }
 
 func (c *Client) loadPublic(ctx context.Context, stale string) (string, error) {
-	ch := c.flight.DoChan("public", func() (any, error) {
+	return flightDo(ctx, &c.flight, "public", func(fctx context.Context) (string, error) {
 		c.mu.Lock()
 		tok := c.token
 		c.mu.Unlock()
 		if stale == "" && tok.JWT == "" && c.cachePath != "" {
 			var disk tokenCache
-			if data, err := os.ReadFile(c.cachePath); err == nil && yaml.Unmarshal(data, &disk) == nil {
+			if config.LoadJSON(c.cachePath, &disk) == nil {
 				tok = disk
 				c.mu.Lock()
 				c.token = disk
@@ -231,8 +276,6 @@ func (c *Client) loadPublic(ctx context.Context, stale string) (string, error) {
 		if tok.JWT != "" && tok.JWT != stale && c.now().Before(tok.Expires) {
 			return tok.JWT, nil
 		}
-		fctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
 		html, err := c.get(fctx, c.web+"/us/browse", "", "")
 		if err != nil {
 			return "", err
@@ -254,31 +297,20 @@ func (c *Client) loadPublic(ctx context.Context, stale string) (string, error) {
 				continue
 			}
 			if found != "" {
-				next := tokenCache{found, c.now().Add(24 * time.Hour)}
+				now := c.now()
+				next := tokenCache{JWT: found, Expires: now.Add(24 * time.Hour)}
 				c.mu.Lock()
 				c.token = next
+				c.tokenFreshUntil = now.Add(publicFreshWindow)
 				c.mu.Unlock()
 				if c.cachePath != "" {
-					_ = config.Save(c.cachePath, next)
+					_ = config.SaveJSON(c.cachePath, next)
 				}
 				return next.JWT, nil
 			}
 		}
 		return "", ErrAuth
 	})
-	select {
-	case <-ctx.Done():
-		return "", ctx.Err()
-	case r := <-ch:
-		if r.Err != nil {
-			return "", r.Err
-		}
-		tok, ok := r.Val.(string)
-		if !ok {
-			return "", ErrAuth
-		}
-		return tok, nil
-	}
 }
 
 func (c *Client) clearStorefront(user string) {
@@ -286,63 +318,48 @@ func (c *Client) clearStorefront(user string) {
 	c.mu.Lock()
 	if c.userToken == user {
 		c.userRegion = ""
-		c.userLang = ""
 	}
 	c.mu.Unlock()
 }
 
-type accountStorefront struct {
-	region      string
-	defaultLang string
-}
-
-func (c *Client) storefrontInfo(ctx context.Context, user string, refresh bool) (string, string) {
+func (c *Client) storefrontInfo(ctx context.Context, user string, refresh bool) (string, error) {
 	user = strings.TrimSpace(user)
 	if user == "" {
-		return "", ""
+		return "", nil
 	}
 	if !refresh {
 		c.mu.Lock()
 		if c.userToken == user && c.userRegion != "" {
-			sf, lang := c.userRegion, c.userLang
+			sf := c.userRegion
 			c.mu.Unlock()
-			return sf, lang
+			return sf, nil
 		}
 		c.mu.Unlock()
 	}
-	ch := c.flight.DoChan("sf:"+user, func() (any, error) {
-		fctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
+	return flightDo(ctx, &c.flight, "sf:"+user, func(fctx context.Context) (string, error) {
 		var res struct {
 			Data []struct {
-				ID         string `json:"id"`
-				Attributes struct {
-					DefaultLanguageTag string `json:"defaultLanguageTag"`
-				} `json:"attributes"`
+				ID string `json:"id"`
 			} `json:"data"`
 		}
-		if err := c.apiDecode(fctx, c.api+"/v1/me/storefront", user, &res); err != nil || len(res.Data) == 0 || !region.MatchString(res.Data[0].ID) {
+		if err := c.apiDecode(fctx, c.api+"/v1/me/storefront", user, &res); err != nil {
+			if errors.Is(err, statusError(http.StatusUnauthorized)) || errors.Is(err, statusError(http.StatusForbidden)) {
+				c.clearStorefront(user)
+				return "", nil
+			}
+			return "", err
+		}
+		if len(res.Data) == 0 || !region.MatchString(res.Data[0].ID) {
 			c.clearStorefront(user)
-			return accountStorefront{}, nil
+			return "", nil
 		}
-		info := accountStorefront{
-			region:      res.Data[0].ID,
-			defaultLang: strings.TrimSpace(res.Data[0].Attributes.DefaultLanguageTag),
-		}
+		sf := res.Data[0].ID
 		c.mu.Lock()
 		c.userToken = user
-		c.userRegion = info.region
-		c.userLang = info.defaultLang
+		c.userRegion = sf
 		c.mu.Unlock()
-		return info, nil
+		return sf, nil
 	})
-	select {
-	case <-ctx.Done():
-		return "", ""
-	case r := <-ch:
-		info, _ := r.Val.(accountStorefront)
-		return info.region, info.defaultLang
-	}
 }
 
 func (c *Client) Validate(ctx context.Context, user string) (string, error) {
@@ -350,9 +367,5 @@ func (c *Client) Validate(ctx context.Context, user string) (string, error) {
 	if user == "" {
 		return "", nil
 	}
-	if _, err := c.public(ctx); err != nil {
-		return "", err
-	}
-	sf, _ := c.storefrontInfo(ctx, user, true)
-	return sf, ctx.Err()
+	return c.storefrontInfo(ctx, user, true)
 }

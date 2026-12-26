@@ -21,6 +21,7 @@ mygo_windows_*.syso
 # Local configs, credentials, tokens & logs (never commit real secrets)
 .env
 .env.*
+.runtime/
 *.log
 *.token
 config.yaml

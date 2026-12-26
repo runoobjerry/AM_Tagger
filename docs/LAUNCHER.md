@@ -15,7 +15,7 @@
 
 ## 隔离运行
 
-设置环境变量 `AM_TAGGER_HOME` 后，从同一终端启动应用。应用在指定目录下使用 `config`、`cache` 和 `logs` 三个子目录。使用独立数据目录可以复现首次启动或分开测试配置。
+设置环境变量 `AM_TAGGER_HOME` 后，从同一终端启动应用。应用会将配置与运行数据改存到指定目录下（`config.yaml`、`.runtime/token_cache.json` 与 `.runtime/logs/app.log`）。使用独立数据目录可以复现首次启动或分开测试配置。
 
 Windows（在解压目录打开 PowerShell）
 
@@ -37,11 +37,13 @@ AM Tagger 以桌面窗口运行。关闭正在写入的窗口时，应用会请�
 
 ## 数据目录与日志
 
+默认基准目录在 macOS 下为 `~/Library/Application Support/AM Tagger/`，在 Windows 下为主程序同目录；设置 `AM_TAGGER_HOME` 时，以该环境变量指定的目录为基准目录：
+
 | 用途 | macOS | Windows | 使用 `AM_TAGGER_HOME` 时的相对路径 |
 | --- | --- | --- | --- |
-| 设置与订阅令牌 | `~/Library/Application Support/AM Tagger/config.yaml` | `%AppData%\AM Tagger\config.yaml` | `config/config.yaml` |
-| Apple Music 公开令牌缓存 | `~/Library/Caches/AM Tagger/public.yaml` | `%LocalAppData%\AM Tagger\Cache\public.yaml` | `cache/public.yaml` |
-| 应用日志 | `~/Library/Logs/AM Tagger/app.log` | `%LocalAppData%\AM Tagger\Logs\app.log` | `logs/app.log` |
+| 设置与订阅令牌 | `~/Library/Application Support/AM Tagger/config.yaml` | `<程序目录>\config.yaml` | `config.yaml` |
+| Apple Music 公开令牌缓存 | `~/Library/Application Support/AM Tagger/.runtime/token_cache.json` | `<程序目录>\.runtime\token_cache.json` | `.runtime/token_cache.json` |
+| 应用日志 | `~/Library/Application Support/AM Tagger/.runtime/logs/app.log` | `<程序目录>\.runtime\logs\app.log` | `.runtime/logs/app.log` |
 
 如果配置文件不存在，应用会创建默认配置。订阅令牌以明文保存在 `config.yaml`，反馈问题时不要附上配置文件、真实令牌或私有响应。
 

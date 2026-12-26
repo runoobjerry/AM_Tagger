@@ -5,8 +5,8 @@ go 1.27.4
 require (
 	github.com/egoist/mygo v1.0.0-beta.14
 	go.senan.xyz/taglib v0.15.1
+	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/sync v0.25.0
-	gopkg.in/yaml.v3 v3.0.1
 )
 
 require (

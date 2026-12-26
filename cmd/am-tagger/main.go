@@ -18,25 +18,25 @@ func main() {
 	if os.Getenv("GOGC") == "" {
 		debug.SetGCPercent(50)
 	}
-	dirs, err := config.Directories("")
+	paths, err := config.Directories("")
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err = os.MkdirAll(dirs.Logs, 0o700); err != nil {
+	if err = os.MkdirAll(filepath.Dir(paths.Log), 0o700); err != nil {
 		log.Fatal(err)
 	}
-	output, err := os.OpenFile(filepath.Join(dirs.Logs, "app.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	output, err := os.OpenFile(paths.Log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer func() { _ = output.Close() }()
 	logger := log.New(output, "", log.LstdFlags)
-	path := filepath.Join(dirs.Config, "config.yaml")
+	path := paths.Config
 	settings, err := config.Load(path)
 	if err != nil {
 		logger.Fatal(err)
 	}
-	client := applemusic.NewClient(dirs.Cache)
+	client := applemusic.NewClient(paths.TokenCache)
 	mygo.App.SetName("AM Tagger")
 	mygo.App.WhenReady(func() {
 		version := mygo.App.Version()

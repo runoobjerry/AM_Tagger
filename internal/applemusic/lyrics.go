@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"am-tagger/internal/config"
 )
 
 type LyricsRenderOptions struct {
@@ -351,10 +353,10 @@ func (l Lyrics) selectTracks(opts LyricsRenderOptions) (rep, sub, translit *loca
 	if opts.Replace {
 		rep = matchTrack(l.replacements, opts.TargetLang)
 	}
-	if opts.Extra == "translation" || opts.Extra == "both" {
+	if opts.Extra == config.LyricsExtraTranslation || opts.Extra == config.LyricsExtraBoth {
 		sub = matchTrack(l.subtitles, opts.TargetLang)
 	}
-	if (opts.Extra == "transliteration" || opts.Extra == "both") && len(l.transliterations) > 0 {
+	if (opts.Extra == config.LyricsExtraTransliteration || opts.Extra == config.LyricsExtraBoth) && len(l.transliterations) > 0 {
 		translit = &l.transliterations[0]
 	}
 	return rep, sub, translit
@@ -405,7 +407,7 @@ func renderSpans(b *strings.Builder, spans []lyricSpan, fallbackEnd stamp) {
 
 func (l Lyrics) Render(opts LyricsRenderOptions) string {
 	switch opts.Format {
-	case "ttml":
+	case config.LyricsFormatTTML:
 		return l.renderTTML(opts)
 	default:
 		return l.renderLRC(opts)
