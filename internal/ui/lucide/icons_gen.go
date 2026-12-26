@@ -8,10 +8,6 @@ func ArrowDown() *ui.SVG { return load("arrow-down", `<path d="M12 5v14"/><path 
 
 func ArrowUp() *ui.SVG { return load("arrow-up", `<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>`) }
 
-func Clock3() *ui.SVG {
-	return load("clock-3", `<circle cx="12" cy="12" r="10"/><path d="M12 6v6h4"/>`)
-}
-
 func CloudDownload() *ui.SVG {
 	return load("cloud-download", `<path d="M12 13v8l-4-4"/><path d="m12 21 4-4"/><path d="M4.393 15.269A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.436 8.284"/>`)
 }
@@ -44,10 +40,6 @@ func GripVertical() *ui.SVG {
 	return load("grip-vertical", `<circle cx="9" cy="12" r="1"/><circle cx="9" cy="5" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="19" r="1"/>`)
 }
 
-func House() *ui.SVG {
-	return load("house", `<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>`)
-}
-
 func Info() *ui.SVG {
 	return load("info", `<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>`)
 }
@@ -68,19 +60,9 @@ func ListMusic() *ui.SVG {
 	return load("list-music", `<path d="M16 5H3"/><path d="M11 12H3"/><path d="M11 19H3"/><path d="M21 16V5"/><circle cx="18" cy="16" r="3"/>`)
 }
 
-func Music() *ui.SVG {
-	return load("music", `<path d="M21 16V3a1 1 0 0 0-1.28-.96l-10 2.917a1 1 0 0 0-.72.96V19"/><circle cx="18" cy="16" r="3"/><circle cx="6" cy="19" r="3"/>`)
-}
-
-func Palette() *ui.SVG {
-	return load("palette", `<path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"/><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/>`)
-}
-
 func PanelRightOpen() *ui.SVG {
 	return load("panel-right-open", `<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/><path d="m10 15-3-3 3-3"/>`)
 }
-
-func Plus() *ui.SVG { return load("plus", `<path d="M5 12h14"/><path d="M12 5v14"/>`) }
 
 func Save() *ui.SVG {
 	return load("save", `<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/>`)

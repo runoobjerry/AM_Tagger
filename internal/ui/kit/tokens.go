@@ -71,7 +71,6 @@ var (
 	Grow = s.Of(s.Grow(1), s.MinWidth(0))
 
 	// Typography scale (Lobe-inspired orthogonal presets: scale, tone, format).
-	TextDisplay  = s.Of(s.FontSize(24), s.FontWeight(600), s.LetterSpacing(-0.5))
 	TextTitle    = s.Of(s.FontSize(20), s.FontWeight(600), s.LetterSpacing(-0.3))
 	TextSubtitle = s.Of(s.FontSize(16), s.FontWeight(600))
 	TextBody     = s.Of(s.FontSize(14), s.FontWeight(400))
