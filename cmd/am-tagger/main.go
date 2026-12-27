@@ -97,6 +97,7 @@ func main() {
 				m.Cancel()
 			}
 		})
+		m.VerifySaved()
 	})
 	if err := mygo.App.Run(); err != nil {
 		logger.Fatal(err)

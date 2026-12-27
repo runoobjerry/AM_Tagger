@@ -125,9 +125,9 @@
   "settings.tokenHint": "Get the token from your Apple Music web cookies",
   "settings.verify": "Verify and save",
   "settings.checking": "Verifying",
-  "settings.verified": "Verified region",
+  "settings.verified": "Verified · Account region \"{region}\"",
   "settings.invalid": "No subscription. Using basic metadata.",
-  "settings.validateError": "Verification failed. Check your connection and try again.",
+  "settings.validateError": "Verification failed. Please try again.",
   "settings.about": "About",
   "settings.stack": "Built with MyGo · Lobe UI · TagLib, licensed under AGPL-3.0.",
 

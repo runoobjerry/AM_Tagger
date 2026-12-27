@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -15,27 +16,72 @@ import (
 
 const repoURL = "https://github.com/runoobjerry/AM_Tagger"
 
+func (m *Model) VerifySaved() {
+	token := strings.TrimSpace(m.User.Peek())
+	if token == "" {
+		return
+	}
+	m.runVerify(token, true)
+}
+
 func (m *Model) Verify(token string) {
-	if m.busyPeek() {
+	if m.Checking.Peek() || m.busyPeek() {
+		return
+	}
+	token = strings.TrimSpace(token)
+	if token == "" {
+		m.verifyGen.Add(1)
+		m.Storefront.Set(storefrontIdle)
+		if m.User.Peek() != "" {
+			m.release()
+			m.User.Set("")
+			m.save()
+		}
 		return
 	}
 	m.Checking.Set(true)
+	m.runVerify(token, false)
+}
+
+func (m *Model) runVerify(token string, background bool) {
+	gen := m.verifyGen.Add(1)
+	if background {
+		m.Storefront.Set(storefrontChecking)
+	}
+	timeout := 20 * time.Second
+	if background {
+		timeout = 10 * time.Second
+	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		sf, err := m.validate(ctx, token)
 		m.update(func() {
-			m.Checking.Set(false)
+			if m.verifyGen.Load() != gen {
+				return
+			}
+			if !background {
+				m.Checking.Set(false)
+			}
 			if err != nil {
 				m.Storefront.Set(storefrontErr)
+				return
+			}
+			if sf == "" {
+				m.Storefront.Set(storefrontInvalid)
+				if m.User.Peek() != "" {
+					m.release()
+					m.User.Set("")
+					m.save()
+				}
 				return
 			}
 			m.Storefront.Set(sf)
 			if token != m.User.Peek() {
 				m.release()
+				m.User.Set(token)
+				m.save()
 			}
-			m.User.Set(token)
-			m.save()
 		})
 	}()
 }
@@ -60,6 +106,11 @@ func (m *Model) settings(closeDialog func()) {
 		})
 		kit.FormSection(lucide.KeyRound(), m.tr("settings.token"), func() {
 			token := ui.NewSignal(m.User.Peek())
+			ui.Watch(m.User.Get, func(v, prev string) {
+				if token.Peek() == prev {
+					token.Set(v)
+				}
+			})
 			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 				ui.Text("mediaUserToken").Style(kit.TextBody, kit.TextMedium)
 				ui.Row().Style(kit.Row, s.Width(s.Fill)).Children(func() {
@@ -72,25 +123,29 @@ func (m *Model) settings(closeDialog func()) {
 							return m.tr("settings.checking")
 						}
 						return m.tr("settings.verify")
-					}, func() { m.Verify(token.Peek()) }).Disabled(m.busy)
+					}, func() { m.Verify(token.Peek()) }).Disabled(func() bool {
+						return m.Checking.Get() || m.busy()
+					})
 				})
 				ui.Text(func() string {
 					switch sf := m.Storefront.Get(); sf {
 					case storefrontIdle:
 						return m.tr("settings.tokenHint")
+					case storefrontChecking:
+						return m.tr("settings.checking")
 					case storefrontErr:
 						return m.tr("settings.validateError")
 					case storefrontInvalid:
 						return m.tr("settings.invalid")
 					default:
-						return m.tr("settings.verified") + " · " + sf
+						return m.trf("settings.verified", map[string]any{"region": strings.ToUpper(sf)})
 					}
 				}).Style(
 					kit.TextCaption,
 					kit.ToneSecondary,
 					s.When(func() bool {
 						sf := m.Storefront.Get()
-						return sf != storefrontIdle && sf != storefrontErr && sf != storefrontInvalid
+						return sf != storefrontIdle && sf != storefrontChecking && sf != storefrontErr && sf != storefrontInvalid
 					}, kit.ToneSuccess),
 					s.When(func() bool {
 						sf := m.Storefront.Get()

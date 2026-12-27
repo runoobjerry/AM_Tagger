@@ -24,9 +24,10 @@ const (
 	dialogWrite    = "write"
 	dialogCover    = "cover"
 
-	storefrontIdle    = "-"
-	storefrontErr     = "!"
-	storefrontInvalid = ""
+	storefrontIdle     = "-"
+	storefrontChecking = "..."
+	storefrontErr      = "!"
+	storefrontInvalid  = ""
 )
 
 type Toast struct {
@@ -65,6 +66,7 @@ type Model struct {
 	Progress                              *ui.Signal[media.Progress]
 	Report                                *ui.Signal[*media.Report]
 	preflightGen                          atomic.Uint64
+	verifyGen                             atomic.Uint64
 	cancel                                context.CancelFunc
 }
 
@@ -327,9 +329,9 @@ func (m *Model) release() {
 }
 
 func (m *Model) busy() bool {
-	return m.Checking.Get() || m.Fetching.Get() || m.Writing.Get()
+	return m.Fetching.Get() || m.Writing.Get()
 }
 
 func (m *Model) busyPeek() bool {
-	return m.Checking.Peek() || m.Fetching.Peek() || m.Writing.Peek()
+	return m.Fetching.Peek() || m.Writing.Peek()
 }

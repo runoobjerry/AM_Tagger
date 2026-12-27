@@ -69,7 +69,7 @@ func (m *Model) View() {
 	})
 	m.feedback(ctx)
 	ui.Watch(m.Dialog.Get, func(current, last string) {
-		if (last == dialogSettings) != (current == dialogSettings) {
+		if last == dialogSettings && current != dialogSettings && m.User.Peek() == "" && m.Storefront.Peek() == storefrontInvalid {
 			m.Storefront.Set(storefrontIdle)
 		}
 	})
