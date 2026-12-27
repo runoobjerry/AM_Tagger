@@ -15,7 +15,7 @@
 
 在仓库根目录运行 `go tool mygo dev`。MyGo 会编译并打开开发窗口，无需正式打包。保存 Go 源码后，MyGo 会自动重新编译，编译成功后重启应用。
 
-开发启动会使用当前用户的默认数据目录。需要隔离配置、缓存和日志时，先设置 `AM_TAGGER_HOME`。目录及示例见[发布包启动与日志](LAUNCHER.md#隔离运行)。
+开发启动会使用当前用户的默认数据目录（Windows 下 `go tool mygo dev` 注入 `MYGO_ENV=development` 后，数据默认保存在 `.mygo/dev/windows-amd64/.dev-data/` 以免被热重载清理，并在启动时自动清理残留的 `.old-*.exe` 旧构建）。需要隔离配置、缓存和日志时，先设置 `AM_TAGGER_HOME`。目录及示例见[发布包启动与日志](LAUNCHER.md#隔离运行)。
 
 Windows（PowerShell）
 

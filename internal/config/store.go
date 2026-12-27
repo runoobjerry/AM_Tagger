@@ -30,7 +30,11 @@ func defaultBaseDir() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Dir(exe), nil
+	dir := filepath.Dir(exe)
+	if os.Getenv("MYGO_ENV") == "development" {
+		return filepath.Join(dir, ".dev-data"), nil
+	}
+	return dir, nil
 }
 
 func Directories(base string) (Paths, error) {

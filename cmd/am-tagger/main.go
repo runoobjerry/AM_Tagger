@@ -4,7 +4,9 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
+	"strings"
 
 	"github.com/egoist/mygo"
 	native "github.com/egoist/mygo/ui"
@@ -14,10 +16,40 @@ import (
 	"am-tagger/internal/ui"
 )
 
+func cleanupStaleDevExecutables() {
+	if runtime.GOOS != "windows" || os.Getenv("MYGO_ENV") != "development" {
+		return
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	dir := filepath.Dir(exe)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	suffix := "-" + filepath.Base(exe)
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasPrefix(name, ".old-") || len(name) <= len(".old-")+len(suffix) {
+			continue
+		}
+		if !strings.EqualFold(name[len(name)-len(suffix):], suffix) {
+			continue
+		}
+		_ = os.Remove(filepath.Join(dir, name))
+	}
+}
+
 func main() {
 	if os.Getenv("GOGC") == "" {
 		debug.SetGCPercent(50)
 	}
+	cleanupStaleDevExecutables()
 	paths, err := config.Directories("")
 	if err != nil {
 		log.Fatal(err)
