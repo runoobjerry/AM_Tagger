@@ -32,7 +32,9 @@ func main() {
 	defer func() { _ = output.Close() }()
 	logger := log.New(output, "", log.LstdFlags)
 	path := paths.Config
-	settings, err := config.Load(path)
+	defaults := config.Defaults()
+	defaults.UI.Language = ui.MatchLanguage(mygo.App.PreferredLanguages())
+	settings, err := config.LoadWithDefaults(path, defaults)
 	if err != nil {
 		logger.Fatal(err)
 	}

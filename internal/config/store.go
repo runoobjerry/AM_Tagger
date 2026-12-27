@@ -57,6 +57,9 @@ const (
 	ThemeLight  = "light"
 	ThemeDark   = "dark"
 
+	LangEN = "en-US"
+	LangZH = "zh-CN"
+
 	LyricsFormatLRC  = "lrc"
 	LyricsFormatTTML = "ttml"
 	LyricsFormatBoth = "both"
@@ -155,7 +158,7 @@ func Defaults() Settings {
 	s := Settings{
 		UI: UISettings{
 			Theme:    ThemeSystem,
-			Language: "zh-CN",
+			Language: LangEN,
 			Columns:  map[string]bool{},
 		},
 		AppleMusic: AppleMusicSettings{
@@ -183,7 +186,11 @@ func Defaults() Settings {
 }
 
 func Load(path string) (Settings, error) {
-	s := Defaults()
+	return LoadWithDefaults(path, Defaults())
+}
+
+func LoadWithDefaults(path string, defaults Settings) (Settings, error) {
+	s := defaults
 	b, err := os.ReadFile(path) //nolint:gosec // G304: path is the resolved local config file path
 	if errors.Is(err, os.ErrNotExist) {
 		return s, Save(path, s)

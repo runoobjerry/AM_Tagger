@@ -16,7 +16,10 @@ import (
 	"am-tagger/internal/ui/lucide"
 )
 
-var catalogLocales = []string{"zh-Hans-CN", "zh-Hant-TW", "en-US", "ja-JP", "ko-KR", "fr-FR", "de-DE", "es-ES", "it-IT", "pt-BR"}
+var (
+	catalogLocales     = []string{"zh-Hans-CN", "zh-Hant-TW", "en-US", "ja-JP", "ko-KR", "fr-FR", "de-DE", "es-ES", "it-IT", "pt-BR"}
+	supportedLanguages = []string{config.LangEN, config.LangZH}
+)
 
 //go:embed i18n/*.json
 var messages embed.FS
@@ -26,12 +29,19 @@ var catalog = func() *i18n.Catalog {
 	if err != nil {
 		panic(err)
 	}
-	c, err := i18n.NewCatalog(dir, "zh-CN")
+	c, err := i18n.NewCatalog(dir, config.LangEN)
 	if err != nil {
 		panic(err)
 	}
 	return c
 }()
+
+func MatchLanguage(preferred []string) string {
+	if m := i18n.Match(preferred, supportedLanguages); m != "" {
+		return m
+	}
+	return config.LangEN
+}
 
 func (m *Model) tr(key string) string { return catalog.Format(m.Language.Peek(), key, nil) }
 func (m *Model) trf(key string, args map[string]any) string {

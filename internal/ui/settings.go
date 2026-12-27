@@ -50,8 +50,8 @@ func (m *Model) settings(closeDialog func()) {
 				}).OnChange(m.save)
 			})
 			kit.FormRow(m.tr("settings.language"), m.tr("settings.languageDesc"), func() {
-				kit.Select(m.Language, []string{"zh-CN", "en-US"}, func(v string) string {
-					if v == "zh-CN" {
+				kit.Select(m.Language, []string{config.LangZH, config.LangEN}, func(v string) string {
+					if v == config.LangZH {
 						return "简体中文"
 					}
 					return "English"

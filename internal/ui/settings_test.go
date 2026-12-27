@@ -18,15 +18,20 @@ func TestSettings(t *testing.T) {
 		}
 		tt.Advance(time.Second)
 	}
-	click("更多设置")
+	click(m.tr("toolbar.settings"))
 	if m.Dialog.Peek() != "settings" {
 		t.Fatal("settings dialog did not open")
 	}
-	click("深色")
+	click(m.tr("settings.theme.dark"))
+	click("English")
+	click("简体中文")
+	if _, ok := tt.Find("外观"); !ok {
+		t.Fatal("language did not switch to zh-CN")
+	}
 	click("简体中文")
 	click("English")
 	if _, ok := tt.Find("Appearance"); !ok {
-		t.Fatal("language did not change")
+		t.Fatal("language did not switch back to en-US")
 	}
 	if m.Notice.Peek() != nil {
 		t.Fatalf("unexpected toast on general settings change: %+v", m.Notice.Peek())
@@ -101,5 +106,29 @@ func TestVerifyBlockedWhileWriting(t *testing.T) {
 	m.Verify("fiction")
 	if called || m.Checking.Peek() {
 		t.Fatal("Verify should be blocked while Writing is active")
+	}
+}
+
+func TestMatchLanguage(t *testing.T) {
+	cases := []struct {
+		name      string
+		preferred []string
+		want      string
+	}{
+		{name: "empty", preferred: nil, want: config.LangEN},
+		{name: "zh-Hans-CN", preferred: []string{"zh-Hans-CN"}, want: config.LangZH},
+		{name: "zh-CN", preferred: []string{"zh-CN"}, want: config.LangZH},
+		{name: "zh-SG", preferred: []string{"zh-SG"}, want: config.LangZH},
+		{name: "zh", preferred: []string{"zh"}, want: config.LangZH},
+		{name: "en-GB", preferred: []string{"en-GB"}, want: config.LangEN},
+		{name: "unsupported fallback", preferred: []string{"ja-JP", "de-DE"}, want: config.LangEN},
+		{name: "zh-Hant fallback", preferred: []string{"zh-Hant-TW"}, want: config.LangEN},
+		{name: "second preference matches zh", preferred: []string{"ja-JP", "zh-Hans-CN"}, want: config.LangZH},
+		{name: "first preference wins", preferred: []string{"en-GB", "zh-CN"}, want: config.LangEN},
+	}
+	for _, tc := range cases {
+		if got := MatchLanguage(tc.preferred); got != tc.want {
+			t.Errorf("%s: MatchLanguage(%v) = %q, want %q", tc.name, tc.preferred, got, tc.want)
+		}
 	}
 }

@@ -53,3 +53,20 @@ func TestResolveLyricsLocale(t *testing.T) {
 		t.Fatalf("EffectiveLyricsLocale = %q, want ja-JP", got)
 	}
 }
+
+func TestLoadWithDefaults(t *testing.T) {
+	p := t.TempDir() + "/config.yaml"
+	firstDefaults := Defaults()
+	firstDefaults.UI.Language = LangZH
+	got, err := LoadWithDefaults(p, firstDefaults)
+	if err != nil || got.UI.Language != LangZH {
+		t.Fatalf("first launch language = %q, err = %v, want %q", got.UI.Language, err, LangZH)
+	}
+
+	nextDefaults := Defaults()
+	nextDefaults.UI.Language = LangEN
+	got, err = LoadWithDefaults(p, nextDefaults)
+	if err != nil || got.UI.Language != LangZH {
+		t.Fatalf("subsequent launch overwrote saved language: got %q, err = %v, want %q", got.UI.Language, err, LangZH)
+	}
+}
