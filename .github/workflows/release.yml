@@ -99,6 +99,7 @@ jobs:
           if (-not (Test-Path -LiteralPath (Join-Path $appDirectory 'AM Tagger.exe') -PathType Leaf)) {
             throw 'MyGo did not produce AM Tagger.exe'
           }
+          Remove-Item -LiteralPath (Join-Path $appDirectory '.mygo-files') -Force -ErrorAction SilentlyContinue
           $dist = New-Item -ItemType Directory -Path dist -Force
           $archive = Join-Path $dist.FullName "am-tagger-$($env:VERSION)-windows-amd64.zip"
           [System.IO.Compression.ZipFile]::CreateFromDirectory($appDirectory, $archive)

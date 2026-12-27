@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="resources/icon.png" alt="AM Tagger Logo" width="96" />
+  <img src="assets/icon.png" alt="AM Tagger Logo" width="96" />
   <h1>AM Tagger</h1>
   <p>一款本地 Apple Music 专辑元数据和歌词刮削程序</p>
 

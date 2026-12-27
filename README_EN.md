@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="resources/icon.png" alt="AM Tagger Logo" width="96" />
+  <img src="assets/icon.png" alt="AM Tagger Logo" width="96" />
   <h1>AM Tagger</h1>
   <p>A local Apple Music album metadata and lyrics tagger</p>
 
