@@ -369,6 +369,8 @@ func toastIcon(kind ToastType) *ui.SVG {
 		return lucide.CircleAlert()
 	case ToastError:
 		return lucide.CircleX()
+	case ToastInfo:
+		return lucide.Info()
 	default:
 		return lucide.Info()
 	}
@@ -382,6 +384,8 @@ func toastTone(kind ToastType) s.Attr {
 		return ToneWarning
 	case ToastError:
 		return ToneDanger
+	case ToastInfo:
+		return TonePrimary
 	default:
 		return TonePrimary
 	}
