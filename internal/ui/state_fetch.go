@@ -12,6 +12,7 @@ import (
 
 	"am-tagger/internal/applemusic"
 	"am-tagger/internal/config"
+	"am-tagger/internal/ui/kit"
 )
 
 func (m *Model) fetchRequest() applemusic.Request {
@@ -98,15 +99,18 @@ func (m *Model) runFetch(wantLyrics, fillURL bool, load func(context.Context) (*
 			m.Fetching.Set(false)
 			if err != nil {
 				key := "toast.requestError"
+				kind := kit.ToastError
 				switch {
 				case errors.Is(err, applemusic.ErrLink):
 					key = "toast.linkError"
+					kind = kit.ToastWarning
 				case errors.Is(err, applemusic.ErrAuth):
 					key = "toast.authError"
 				case errors.Is(err, applemusic.ErrMatchNotFound):
 					key = "toast.matchError"
+					kind = kit.ToastWarning
 				}
-				m.Notice.Set(&Toast{Key: key})
+				m.Notice.Set(&Toast{Type: kind, Key: key})
 				return
 			}
 			if fillURL && a.ID != "" {
@@ -115,20 +119,24 @@ func (m *Model) runFetch(wantLyrics, fillURL bool, load func(context.Context) (*
 			m.Album.Set(a)
 			m.Cover.Set(img)
 			key := "toast.fetched"
+			kind := kit.ToastSuccess
 			if wantLyrics {
 				if a.LyricsUnavailable {
 					key = "toast.lyricsError"
+					kind = kit.ToastWarning
 				} else {
 					key = "toast.fetchedWithLyrics"
 				}
 			}
 			if a.CreditsUnavailable {
 				key = "toast.creditsError"
+				kind = kit.ToastWarning
 			}
 			if coverErr != nil {
 				key = "toast.coverError"
+				kind = kit.ToastWarning
 			}
-			m.Notice.Set(&Toast{Key: key, Detail: strings.Join([]string{a.ID, a.Name, a.Artist}, " · ")})
+			m.Notice.Set(&Toast{Type: kind, Key: key, Detail: strings.Join([]string{a.ID, a.Name, a.Artist}, " · ")})
 		})
 		if err == nil && !reused {
 			debug.FreeOSMemory()

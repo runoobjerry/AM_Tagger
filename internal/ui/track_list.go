@@ -28,7 +28,7 @@ func (m *Model) pick(dir bool) {
 	}
 	paths, err := mygo.Dialog.Open(opts)
 	if err != nil {
-		m.Notice.Set(&Toast{Key: "toast.scanError"})
+		m.Notice.Set(&Toast{Type: kit.ToastWarning, Key: "toast.scanError"})
 		return
 	}
 	m.Import(paths)

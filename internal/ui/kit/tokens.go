@@ -82,6 +82,7 @@ var (
 	ToneTertiary  = s.TextColor(TextTertiary)
 	ToneAccent    = s.TextColor(s.Palette.Accent)
 	ToneSuccess   = s.TextColor(s.Palette.Success)
+	ToneWarning   = s.TextColor(s.Palette.Warning)
 	ToneDanger    = s.TextColor(s.Palette.Danger)
 
 	// Text format modifiers.

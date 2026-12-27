@@ -11,6 +11,7 @@ import (
 	"am-tagger/internal/applemusic"
 	"am-tagger/internal/config"
 	"am-tagger/internal/media"
+	"am-tagger/internal/ui/kit"
 )
 
 const (
@@ -29,6 +30,7 @@ const (
 )
 
 type Toast struct {
+	Type        kit.ToastType
 	Key, Detail string
 	Args        map[string]any
 }
@@ -162,7 +164,7 @@ func (m *Model) snapshot() config.Settings {
 
 func (m *Model) save() {
 	if m.path != "" && config.Save(m.path, m.snapshot()) != nil {
-		m.Notice.Set(&Toast{Key: "toast.saveError"})
+		m.Notice.Set(&Toast{Type: kit.ToastError, Key: "toast.saveError"})
 	}
 }
 
@@ -176,7 +178,7 @@ func (m *Model) Import(paths []string) {
 		m.update(func() {
 			m.Importing.Set(false)
 			if err != nil {
-				m.Notice.Set(&Toast{Key: "toast.scanError"})
+				m.Notice.Set(&Toast{Type: kit.ToastWarning, Key: "toast.scanError"})
 			}
 			all := slices.Clone(m.Files.Peek())
 			seen := map[string]int{}

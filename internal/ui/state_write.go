@@ -6,6 +6,7 @@ import (
 	"runtime/debug"
 
 	"am-tagger/internal/media"
+	"am-tagger/internal/ui/kit"
 )
 
 func (m *Model) batch() media.Batch {
@@ -72,7 +73,7 @@ func (m *Model) Confirm(skip bool) {
 					m.Writing.Set(false)
 					m.Dialog.Set(dialogNone)
 					if !errors.Is(err, context.Canceled) {
-						m.Notice.Set(&Toast{Key: "toast.writeCoverError"})
+						m.Notice.Set(&Toast{Type: kit.ToastError, Key: "toast.writeCoverError"})
 					}
 				})
 				return
@@ -100,11 +101,14 @@ func (m *Model) Confirm(skip bool) {
 			if r.Failed == 0 {
 				m.Dialog.Set(dialogNone)
 				key := "toast.writeDone"
+				kind := kit.ToastSuccess
 				if r.Skipped > 0 {
 					key = "toast.writeDoneSkipped"
+					kind = kit.ToastInfo
 				}
 				m.Notice.Set(&Toast{
-					Key: key,
+					Type: kind,
+					Key:  key,
 					Args: map[string]any{
 						"success": r.Success,
 						"skipped": r.Skipped,

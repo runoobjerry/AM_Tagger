@@ -32,9 +32,20 @@ var (
 	)
 )
 
+// ToastType classifies the semantic level of a toast notification.
+type ToastType uint8
+
+const (
+	ToastInfo ToastType = iota
+	ToastSuccess
+	ToastWarning
+	ToastError
+)
+
 // ToastItem describes a single notification pushed to a ToastController.
 type ToastItem struct {
 	ID     string
+	Type   ToastType
 	Title  string
 	Detail string
 }
@@ -54,6 +65,7 @@ func (c *ToastController) Push(item ToastItem) {
 
 type toastEntry struct {
 	id      string
+	kind    *ui.Signal[ToastType]
 	title   *ui.Signal[string]
 	detail  *ui.Signal[string]
 	height  *ui.Signal[float32]
@@ -185,6 +197,7 @@ func (h *toastHost) add(item ToastItem) {
 			en.cancel()
 			en.cancel = nil
 		}
+		en.kind.Set(item.Type)
 		en.title.Set(item.Title)
 		en.detail.Set(item.Detail)
 		en.left = toastTimeout
@@ -192,6 +205,7 @@ func (h *toastHost) add(item ToastItem) {
 	} else {
 		list = append(list, &toastEntry{
 			id:     item.ID,
+			kind:   ui.NewSignal(item.Type),
 			title:  ui.NewSignal(item.Title),
 			detail: ui.NewSignal(item.Detail),
 			height: ui.NewSignal(float32(0)),
@@ -316,7 +330,10 @@ func (h *toastHost) card(en *toastEntry) {
 		)
 		body.Children(func() {
 			ui.Row().Style(s.Height(21), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-				ui.Icon(lucide.Info()).Style(s.Size(18))
+				ui.Icon(func() *ui.SVG { return toastIcon(en.kind.Get()) }).Style(
+					s.Size(18),
+					s.Dynamic(func() s.Attr { return toastTone(en.kind.Get()) }),
+				)
 			})
 			ui.Column().Style(Grow, s.Gap(4)).Children(func() {
 				ui.Text(en.title).Style(TextBody, TextMedium, s.LineHeight(1.5), s.Width(s.Fill))
@@ -342,4 +359,30 @@ func (h *toastHost) card(en *toastEntry) {
 			en.height.Set(sz.Height)
 		}
 	})
+}
+
+func toastIcon(kind ToastType) *ui.SVG {
+	switch kind {
+	case ToastSuccess:
+		return lucide.CircleCheck()
+	case ToastWarning:
+		return lucide.CircleAlert()
+	case ToastError:
+		return lucide.CircleX()
+	default:
+		return lucide.Info()
+	}
+}
+
+func toastTone(kind ToastType) s.Attr {
+	switch kind {
+	case ToastSuccess:
+		return ToneSuccess
+	case ToastWarning:
+		return ToneWarning
+	case ToastError:
+		return ToneDanger
+	default:
+		return TonePrimary
+	}
 }

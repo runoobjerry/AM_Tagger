@@ -169,6 +169,7 @@ func (m *Model) feedback(ctx *ui.Context) {
 		if n != nil {
 			toasts.Push(kit.ToastItem{
 				ID:     n.Key,
+				Type:   n.Type,
 				Title:  m.trf(n.Key, n.Args),
 				Detail: n.Detail,
 			})

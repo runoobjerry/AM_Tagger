@@ -33,6 +33,14 @@ func loadRaw(name, raw string) *ui.SVG {
 	return svg
 }
 
+func CircleAlert() *ui.SVG {
+	return load("circle-alert", `<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>`)
+}
+
+func CircleCheck() *ui.SVG {
+	return load("circle-check", `<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>`)
+}
+
 func CircleX() *ui.SVG {
 	return load("circle-x", `<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>`)
 }
