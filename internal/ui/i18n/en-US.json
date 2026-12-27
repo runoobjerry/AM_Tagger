@@ -22,7 +22,7 @@
   "toolbar.settings": "More settings",
 
   "files.title": "FILES",
-  "files.selected": "Selected",
+  "files.selected": "{selected} / {total} selected",
   "files.importFiles": "Import files",
   "files.importFolder": "Import folders",
   "files.clear": "Clear list",

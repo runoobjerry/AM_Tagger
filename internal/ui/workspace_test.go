@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"am-tagger/internal/applemusic"
+	"am-tagger/internal/config"
 )
 
 func TestAlbumLinkSubmit(t *testing.T) {
@@ -96,5 +97,86 @@ func TestClearFilesButton(t *testing.T) {
 	}
 	if _, ok := tt.Find(m.tr("files.empty")); !ok {
 		t.Fatal("missing empty state after clearing files")
+	}
+}
+
+func TestFileListRowReorder(t *testing.T) {
+	m, tt, step := mounted(t)
+	tracks(t, m, step)
+	m.Sort(config.ColumnFilename)
+	tt.Frame()
+
+	first := m.Files.Peek()[0].Values[config.ColumnFilename]
+	last := m.Files.Peek()[2].Values[config.ColumnFilename]
+	from, ok := tt.Find(last)
+	if !ok {
+		t.Fatalf("missing row %q", last)
+	}
+	to, ok := tt.Find(first)
+	if !ok {
+		t.Fatalf("missing row %q", first)
+	}
+
+	// Whole-row native drag moves the last row above the first row and clears SortKey.
+	tt.Drag(from.Center(), ui.Point{X: to.X + 4, Y: to.Y - 6})
+	tt.Frame()
+	if got := m.Files.Peek()[0].Values[config.ColumnFilename]; got != last {
+		t.Fatalf("expected reordered first row %q, got %q", last, got)
+	}
+	if m.SortKey.Peek() != "" {
+		t.Fatalf("reordering rows kept SortKey %q", m.SortKey.Peek())
+	}
+}
+
+func TestFileListDeleteSelectedRow(t *testing.T) {
+	m, tt, step := mounted(t)
+	tracks(t, m, step)
+	m.Sort(config.ColumnFilename)
+	tt.Frame()
+
+	// Files sorted ascending by filename: 1.m4a, 2.m4a, 10.m4a.
+	files := m.Files.Peek()
+	if len(files) != 3 {
+		t.Fatalf("got %d files, want 3", len(files))
+	}
+	if err := tt.Click(files[1].Values[config.ColumnFilename]); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if m.Selected.Peek() != files[1].Path {
+		t.Fatalf("selected = %q, want %q", m.Selected.Peek(), files[1].Path)
+	}
+
+	// Writing guard blocks deletion.
+	m.Writing.Set(true)
+	tt.Key(0, ui.KeyDelete)
+	tt.Frame()
+	if len(m.Files.Peek()) != 3 {
+		t.Fatalf("Delete removed row while writing: got %d files", len(m.Files.Peek()))
+	}
+	m.Writing.Set(false)
+
+	// Delete middle row -> selects next row (index 1, originally files[2]).
+	tt.Key(0, ui.KeyDelete)
+	tt.Frame()
+	if len(m.Files.Peek()) != 2 || m.Selected.Peek() != files[2].Path {
+		t.Fatalf("after Delete: files=%d selected=%q want %q", len(m.Files.Peek()), m.Selected.Peek(), files[2].Path)
+	}
+
+	// Backspace on last row -> selects previous row (originally files[0]).
+	tt.Key(0, ui.KeyBackspace)
+	tt.Frame()
+	if len(m.Files.Peek()) != 1 || m.Selected.Peek() != files[0].Path {
+		t.Fatalf("after Backspace: files=%d selected=%q want %q", len(m.Files.Peek()), m.Selected.Peek(), files[0].Path)
+	}
+
+	// Delete final row -> clears selection and sort state, keeps fetched album.
+	tt.Key(0, ui.KeyDelete)
+	tt.Frame()
+	if len(m.Files.Peek()) != 0 || m.Selected.Peek() != "" || m.SortKey.Peek() != "" || m.Desc.Peek() {
+		t.Fatalf("after deleting last row: files=%d selected=%q sort=%q desc=%v", len(m.Files.Peek()), m.Selected.Peek(), m.SortKey.Peek(), m.Desc.Peek())
+	}
+	if m.Album.Peek() == nil {
+		t.Fatal("deleting rows dropped fetched album")
 	}
 }

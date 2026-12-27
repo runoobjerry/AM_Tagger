@@ -17,6 +17,11 @@ func TestStore(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(s, Defaults()) {
 		t.Fatal(err)
 	}
+	for _, k := range Columns {
+		if !s.UI.Columns[k] {
+			t.Fatalf("default column %q = false, want true", k)
+		}
+	}
 	if _, err = os.Stat(p); err != nil {
 		t.Fatal(err)
 	}

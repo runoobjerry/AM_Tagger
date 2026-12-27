@@ -48,6 +48,7 @@ type Model struct {
 	LyricsSyllable, LyricsReplace         *ui.Signal[bool]
 	Rename, Download, Clear, SkipConfirm  *ui.Signal[bool]
 	Fields, Columns                       map[string]*ui.Signal[bool]
+	TableLayout                           *ui.Signal[ui.TableLayout]
 	Language, Theme, User                 *ui.Signal[string]
 	Files                                 *ui.Signal[[]media.File]
 	Album                                 *ui.Signal[*applemusic.Album]
@@ -69,41 +70,42 @@ func New(s config.Settings, path, version string, c *applemusic.Client, update f
 	m := &Model{
 		Checking:        ui.NewSignal(false),
 		Storefront:      ui.NewSignal(storefrontIdle),
-		update:         update,
-		fetch:          c.Fetch,
-		match:          c.Match,
-		cover:          c.DownloadCover,
-		validate:       c.Validate,
-		clearCache:     c.ClearCache,
-		path:           path,
-		Version:        version,
-		URL:            ui.NewSignal(""),
-		Region:         ui.NewSignal(s.AppleMusic.Region),
-		Locale:         ui.NewSignal(s.AppleMusic.Locale),
-		Format:         ui.NewSignal(s.Lyrics.Format),
-		Template:       ui.NewSignal(s.Write.Template),
-		LyricsLocale:   ui.NewSignal(s.Lyrics.Locale),
-		LyricsExtra:    ui.NewSignal(s.Lyrics.Extra),
-		LyricsSyllable: ui.NewSignal(s.Lyrics.Syllable),
-		LyricsReplace:  ui.NewSignal(s.Lyrics.Replace),
-		Rename:         ui.NewSignal(s.Write.Rename),
-		Download:       ui.NewSignal(s.Lyrics.Download),
-		Clear:          ui.NewSignal(s.Write.Clear),
-		SkipConfirm:    ui.NewSignal(s.UI.SkipConfirm),
-		Language:       ui.NewSignal(s.UI.Language),
-		Theme:          ui.NewSignal(s.UI.Theme),
-		User:           ui.NewSignal(s.AppleMusic.MediaUserToken),
-		Fields:         map[string]*ui.Signal[bool]{},
-		Columns:        map[string]*ui.Signal[bool]{},
-		Files:          ui.NewSignalFunc([]media.File(nil), func(_, _ []media.File) bool { return false }),
-		Album:          ui.NewSignal[*applemusic.Album](nil),
-		Cover:          ui.NewSignal[*ui.Bitmap](nil),
-		Selected:       ui.NewSignal(""),
-		SortKey:        ui.NewSignal(""),
-		Desc:           ui.NewSignal(false),
-		Preview:        ui.NewSignal(true),
-		Fetching:       ui.NewSignal(false),
-		Importing:      ui.NewSignal(false),
+		update:          update,
+		fetch:           c.Fetch,
+		match:           c.Match,
+		cover:           c.DownloadCover,
+		validate:        c.Validate,
+		clearCache:      c.ClearCache,
+		path:            path,
+		Version:         version,
+		URL:             ui.NewSignal(""),
+		Region:          ui.NewSignal(s.AppleMusic.Region),
+		Locale:          ui.NewSignal(s.AppleMusic.Locale),
+		Format:          ui.NewSignal(s.Lyrics.Format),
+		Template:        ui.NewSignal(s.Write.Template),
+		LyricsLocale:    ui.NewSignal(s.Lyrics.Locale),
+		LyricsExtra:     ui.NewSignal(s.Lyrics.Extra),
+		LyricsSyllable:  ui.NewSignal(s.Lyrics.Syllable),
+		LyricsReplace:   ui.NewSignal(s.Lyrics.Replace),
+		Rename:          ui.NewSignal(s.Write.Rename),
+		Download:        ui.NewSignal(s.Lyrics.Download),
+		Clear:           ui.NewSignal(s.Write.Clear),
+		SkipConfirm:     ui.NewSignal(s.UI.SkipConfirm),
+		Language:        ui.NewSignal(s.UI.Language),
+		Theme:           ui.NewSignal(s.UI.Theme),
+		User:            ui.NewSignal(s.AppleMusic.MediaUserToken),
+		Fields:          map[string]*ui.Signal[bool]{},
+		Columns:         map[string]*ui.Signal[bool]{},
+		TableLayout:     ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal),
+		Files:           ui.NewSignalFunc([]media.File(nil), func(_, _ []media.File) bool { return false }),
+		Album:           ui.NewSignal[*applemusic.Album](nil),
+		Cover:           ui.NewSignal[*ui.Bitmap](nil),
+		Selected:        ui.NewSignal(""),
+		SortKey:         ui.NewSignal(""),
+		Desc:            ui.NewSignal(false),
+		Preview:         ui.NewSignal(true),
+		Fetching:        ui.NewSignal(false),
+		Importing:       ui.NewSignal(false),
 		Notice:          ui.NewSignal[*Toast](nil),
 		Dialog:          ui.NewSignal(dialogNone),
 		Writing:         ui.NewSignal(false),
@@ -238,23 +240,12 @@ func (m *Model) CheckPath(path string, checked bool) {
 	}
 }
 
-func (m *Model) MovePath(from, to string) {
-	if from == to {
+func (m *Model) MoveRows(rows []int, to int) {
+	if len(rows) == 0 {
 		return
 	}
-	files := m.Files.Peek()
-	fromIdx, toIdx := -1, -1
-	for i, f := range files {
-		if f.Path == from {
-			fromIdx = i
-		}
-		if f.Path == to {
-			toIdx = i
-		}
-	}
-	if fromIdx >= 0 && toIdx >= 0 {
-		m.Move(fromIdx, toIdx)
-	}
+	m.SortKey.Set("")
+	m.Files.Set(ui.MoveItems(m.Files.Peek(), rows, to))
 }
 
 func (m *Model) ClearFiles() {
@@ -265,6 +256,32 @@ func (m *Model) ClearFiles() {
 	m.SortKey.Set("")
 	m.Desc.Set(false)
 	m.Files.Set(nil)
+}
+
+func (m *Model) RemoveSelected() bool {
+	if m.Importing.Peek() || m.Writing.Peek() || m.Dialog.Peek() != dialogNone {
+		return false
+	}
+	path := m.Selected.Peek()
+	if path == "" {
+		return false
+	}
+	files := m.Files.Peek()
+	idx := slices.IndexFunc(files, func(f media.File) bool { return f.Path == path })
+	if idx < 0 {
+		return false
+	}
+	next := slices.Delete(slices.Clone(files), idx, idx+1)
+	if len(next) == 0 {
+		m.Selected.Set("")
+		m.SortKey.Set("")
+		m.Desc.Set(false)
+		m.Files.Set(nil)
+		return true
+	}
+	m.Selected.Set(next[min(idx, len(next)-1)].Path)
+	m.Files.Set(next)
+	return true
 }
 
 func (m *Model) Count() int {

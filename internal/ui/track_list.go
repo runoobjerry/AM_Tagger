@@ -1,17 +1,24 @@
 package ui
 
 import (
-	"fmt"
-	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"am-tagger/internal/config"
+	"am-tagger/internal/media"
 	"am-tagger/internal/ui/kit"
 	"am-tagger/internal/ui/lucide"
+)
+
+const (
+	columnCheckID  = "_check"
+	columnIndexID  = "_index"
+	columnMinWidth = float32(60)
+	tableRowHeight = float32(42)
 )
 
 func (m *Model) pick(dir bool) {
@@ -29,42 +36,47 @@ func (m *Model) pick(dir bool) {
 
 func (m *Model) table() {
 	ui.Column().Style(kit.Card, kit.Grow, s.Height(s.Fill)).Children(func() {
-		ui.Row().Style(kit.Row, s.Width(s.Fill)).Children(func() {
-			ui.Text(m.tr("files.title")).Style(kit.TextTitle)
-			ui.Text(func() string {
-				n := 0
-				for _, f := range m.Files.Get() {
-					if f.Checked {
-						n++
+		ui.Row().Style(kit.Row, s.Gap(12), s.Width(s.Fill)).Children(func() {
+			ui.Text(m.tr("files.title")).Style(kit.TextTitle, s.NoShrink(true))
+			ui.Row().Style(kit.Grow, s.Align(s.Center), s.Justify(s.End)).Children(func() {
+				ui.Show(func() bool { return len(m.Files.Get()) > 0 }, func() {
+					ui.Text(func() string {
+						files := m.Files.Get()
+						n := 0
+						for _, f := range files {
+							if f.Checked {
+								n++
+							}
+						}
+						return m.trf("files.selected", map[string]any{"selected": n, "total": len(files)})
+					}).Style(kit.TextBody, kit.ToneSecondary, kit.TextEllipsis, s.MinWidth(0))
+				})
+			})
+			ui.Row().Style(kit.Row, s.NoShrink(true)).Children(func() {
+				importDisabled := func() bool { return m.Importing.Get() || m.Writing.Get() }
+				kit.ButtonGroup(false,
+					kit.GroupItem(m.tr("files.importFiles"), lucide.Files(), func() { m.pick(false) }).Disabled(importDisabled),
+					kit.GroupItem(m.tr("files.importFolder"), lucide.FolderOpen(), func() { m.pick(true) }).Disabled(importDisabled),
+				)
+				kit.IconButton(m.tr("files.clear"), lucide.Trash2(), m.ClearFiles).Disabled(func() bool {
+					return len(m.Files.Get()) == 0 || m.Importing.Get() || m.Writing.Get()
+				})
+				kit.Popover(func(open func()) ui.Element {
+					return kit.IconButton(m.tr("files.columns"), lucide.Columns3(), open)
+				}, func() {
+					for _, k := range config.Columns {
+						kit.Checkbox(m.Columns[k], m.tr("field."+k)).OnChange(m.save)
 					}
-				}
-				return fmt.Sprintf("%s %d / %d", m.tr("files.selected"), n, len(m.Files.Get()))
-			}).Style(kit.TextCaption, kit.ToneSecondary, kit.Grow)
-			importDisabled := func() bool { return m.Importing.Get() || m.Writing.Get() }
-			kit.ButtonGroup(false,
-				kit.GroupItem(m.tr("files.importFiles"), lucide.Files(), func() { m.pick(false) }).Disabled(importDisabled),
-				kit.GroupItem(m.tr("files.importFolder"), lucide.FolderOpen(), func() { m.pick(true) }).Disabled(importDisabled),
-			)
-			kit.IconButton(m.tr("files.clear"), lucide.Trash2(), m.ClearFiles).Disabled(func() bool {
-				return len(m.Files.Get()) == 0 || m.Importing.Get() || m.Writing.Get()
-			})
-			kit.Popover(func(open func()) ui.Element {
-				return kit.IconButton(m.tr("files.columns"), lucide.Columns3(), open)
-			}, func() {
-				for _, k := range config.Columns {
-					kit.Checkbox(m.Columns[k], m.tr("field."+k)).OnChange(m.save)
-				}
-			})
-			ui.Show(func() bool { return !m.Preview.Get() }, func() {
-				kit.IconButton(m.tr("files.openPreview"), lucide.PanelRightOpen(), func() { m.Preview.Set(true) })
+				})
+				ui.Show(func() bool { return !m.Preview.Get() }, func() {
+					kit.IconButton(m.tr("files.openPreview"), lucide.PanelRightOpen(), func() { m.Preview.Set(true) })
+				})
 			})
 		})
 		ui.Column().Style(kit.Grow, s.Width(s.Fill), s.MinHeight(0), s.Radius(kit.Radius), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip)).Children(func() {
-			ui.Column().Style(s.Overflow(s.ScrollBoth), kit.Grow, s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-				m.rows()
-			})
+			m.rows()
 			ui.Show(func() bool { return len(m.Files.Get()) == 0 }, func() {
-				ui.Column().Style(s.Position(s.Absolute), s.Top(42), s.Left(0), s.Right(0), s.Bottom(0)).Children(func() {
+				ui.Column().Style(s.Position(s.Absolute), s.Top(32), s.Left(0), s.Right(0), s.Bottom(0)).Children(func() {
 					kit.Empty(lucide.ListMusic(), m.tr("files.empty"), m.tr("files.dropHint"))
 				})
 			})
@@ -72,52 +84,40 @@ func (m *Model) table() {
 	})
 }
 
-var (
-	trackLine       = s.Of(s.Width(s.Fill), s.Height(42), s.NoShrink(true), s.Align(s.Center))
-	trackCellWide   = s.Of(s.Width(190), s.PaddingX(6), s.Grow(1), s.NoShrink(true))
-	trackCellMedium = s.Of(s.Width(146), s.PaddingX(6), s.Grow(1), s.NoShrink(true))
-	trackCellNarrow = s.Of(s.Width(110), s.PaddingX(6), s.Grow(1), s.NoShrink(true))
-)
-
-func columnWidth(key string) float32 {
+func defaultColumnWidth(key string) float32 {
 	switch key {
 	case config.ColumnFilename:
-		return 190
-	case config.FieldTitle, config.FieldArtist, config.FieldAlbum, config.FieldAlbumArtist:
-		return 146
+		return 220
+	case config.FieldTitle:
+		return 180
+	case config.FieldAlbum:
+		return 170
+	case config.FieldArtist, config.FieldAlbumArtist:
+		return 140
+	case config.ColumnYear, config.FieldTrack, config.ColumnTrackTotal, config.FieldDisc, config.ColumnDiscTotal:
+		return 92
 	}
 	return 110
 }
 
-func columnCellStyle(key string) s.Attr {
+func columnAlign(key string) s.Alignment {
 	switch key {
-	case config.ColumnFilename:
-		return trackCellWide
-	case config.FieldTitle, config.FieldArtist, config.FieldAlbum, config.FieldAlbumArtist:
-		return trackCellMedium
+	case config.ColumnYear, config.FieldTrack, config.ColumnTrackTotal, config.FieldDisc, config.ColumnDiscTotal:
+		return s.End
 	}
-	return trackCellNarrow
+	return s.Start
 }
 
-//nolint:gocyclo,funlen // declarative MyGo list view binds row selection, columns, and drag reorder in a single mount
+//nolint:gocyclo,funlen // declarative MyGo Table binds frozen columns, custom header styling, selection, and native row reorder
 func (m *Model) rows() {
-	paths := ui.NewMemoFunc(func() []string {
-		files := m.Files.Get()
-		out := make([]string, len(files))
-		for i, f := range files {
-			out[i] = f.Path
-		}
-		return out
-	}, slices.Equal)
 	pathIndex := ui.NewMemoFunc(func() map[string]int {
-		ps := paths.Get()
-		idx := make(map[string]int, len(ps))
-		for i, p := range ps {
-			idx[p] = i
+		files := m.Files.Get()
+		idx := make(map[string]int, len(files))
+		for i, f := range files {
+			idx[f.Path] = i
 		}
 		return idx
 	}, nil)
-	selected := ui.NewSelector(m.Selected)
 	allState := ui.NewMemo(func() ui.CheckState {
 		files := m.Files.Get()
 		checked := 0
@@ -137,65 +137,61 @@ func (m *Model) rows() {
 	all := ui.NewSignal(ui.CheckOff)
 	ui.Watch(allState.Get, func(v, _ ui.CheckState) { all.Set(v) })
 
-	totalWidth := ui.NewMemo(func() float32 {
-		w := float32(104)
-		for _, key := range config.Columns {
-			if m.Columns[key].Get() {
-				w += columnWidth(key)
+	visibleCols := ui.NewMemo(func() string {
+		var keys []string
+		for _, k := range config.Columns {
+			if m.Columns[k].Get() {
+				keys = append(keys, k)
 			}
 		}
-		return w
+		return strings.Join(keys, ",")
 	})
 
-	ui.Column().Style(
-		s.Width(s.Fill),
-		s.MinWidth(totalWidth.Get),
-		s.MinHeight(s.Fill),
-	).Children(func() {
-		ui.Row().Style(trackLine, s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
-			ui.Box().Style(s.Width(32))
-			kit.TriCheckbox(all, m.tr("common.all")).Disabled(func() bool { return len(paths.Get()) == 0 }).Style(s.Width(26)).OnChange(func() {
-				m.Check(-1, all.Peek() == ui.CheckOn)
-			})
-			ui.Text(m.tr("files.index")).Style(kit.TextCaption, kit.ToneSecondary, s.Width(46))
-			for _, k := range config.Columns {
-				ui.Show(m.Columns[k], func() {
-					active := func() bool { return m.SortKey.Get() == k }
-					ui.ButtonBase().Label(m.tr("field."+k)).Style(columnCellStyle(k), s.Height(s.Fill), s.Cursor(s.CursorPointer),
-						s.Justify(s.Start), s.Gap(5), kit.TextCaption, kit.TextStrong, kit.ToneSecondary,
-						s.Hover(kit.TonePrimary), kit.ButtonMotion,
-						s.When(active, kit.ToneAccent, s.Hover(kit.ToneAccent)),
-					).OnClick(func() { m.Sort(k) }).Children(func() {
-						ui.Text(m.tr("field." + k))
-						ui.Show(active, func() {
-							ui.Icon(func() *ui.SVG {
-								if m.Desc.Get() {
-									return lucide.ArrowDown()
-								}
-								return lucide.ArrowUp()
-							}).Style(s.Size(14))
-						})
-					})
+	ui.DynamicOn(visibleCols.Get, func(joined string) {
+		cols := []ui.TableColumn{
+			{ID: columnCheckID, Width: 40, Fixed: true, Frozen: true, Align: s.Center},
+			{ID: columnIndexID, Width: 46, Fixed: true, Frozen: true},
+		}
+		if joined != "" {
+			for k := range strings.SplitSeq(joined, ",") {
+				cols = append(cols, ui.TableColumn{
+					ID:       k,
+					Width:    defaultColumnWidth(k),
+					MinWidth: columnMinWidth,
+					Frozen:   k == config.ColumnFilename,
+					Align:    columnAlign(k),
 				})
 			}
-		})
-		ui.Column().Style(kit.Grow, s.Width(s.Fill)).Children(func() {
-			ui.For(paths, func(p string) string { return p }, func(path string) {
-				rowIdx := ui.NewMemo(func() int {
-					if i, ok := pathIndex.Get()[path]; ok {
-						return i
-					}
-					return -1
+		}
+
+		tb := ui.Table(m.Files, func(f media.File) string { return f.Path }, cols, func(item media.File, col int) {
+			path := item.Path
+			id := cols[col].ID
+			rowIdx := ui.NewMemo(func() int {
+				if i, ok := pathIndex.Get()[path]; ok {
+					return i
+				}
+				return -1
+			})
+			rowChecked := ui.NewMemo(func() bool {
+				i := rowIdx.Get()
+				files := m.Files.Get()
+				if i < 0 || i >= len(files) {
+					return false
+				}
+				return files[i].Checked
+			})
+			dim := s.When(func() bool { return !rowChecked.Get() }, s.Opacity(0.5))
+
+			switch id {
+			case columnCheckID:
+				check := ui.NewSignal(item.Checked)
+				ui.Watch(rowChecked.Get, func(v, _ bool) { check.Set(v) })
+				kit.Checkbox(check, "").Label(item.Values[config.ColumnFilename]).Style(dim).OnChange(func() {
+					m.CheckPath(path, check.Peek())
 				})
-				rowChecked := ui.NewMemo(func() bool {
-					i := rowIdx.Get()
-					files := m.Files.Get()
-					if i < 0 || i >= len(files) {
-						return false
-					}
-					return files[i].Checked
-				})
-				rowNum := ui.NewMemo(func() string {
+			case columnIndexID:
+				num := ui.NewMemo(func() string {
 					i := rowIdx.Get()
 					if i < 0 {
 						return ""
@@ -208,51 +204,106 @@ func (m *Model) rows() {
 					}
 					return strconv.Itoa(i + 1)
 				})
-				filename := ui.NewMemo(func() string {
+				ui.Text(num).Style(kit.TextCaption, kit.ToneSecondary, dim)
+			default:
+				val := ui.NewMemo(func() string {
 					i := rowIdx.Get()
 					files := m.Files.Get()
 					if i < 0 || i >= len(files) {
 						return ""
 					}
-					return files[i].Values[config.ColumnFilename]
+					return files[i].Values[id]
 				})
-				check := ui.NewSignal(false)
-				ui.Watch(rowChecked.Get, func(v, _ bool) { check.Set(v) })
+				el := ui.Text(val).Style(kit.Grow, kit.TextEllipsis, s.TextAlign(cols[col].Align), dim, s.When(id == config.ColumnFilename, kit.TextMedium))
+				if id == config.ColumnFilename {
+					el.Tooltip(path)
+				} else {
+					el.Tooltip(val)
+				}
+			}
+		}).
+			RowHeight(tableRowHeight).
+			RowLabel(func(f media.File) string { return f.Values[config.ColumnFilename] }).
+			Select(m.Selected).
+			Columns(m.TableLayout).
+			Reorder(m.MoveRows).
+			Style(kit.Grow, s.Width(s.Fill), s.MinHeight(0))
 
-				ui.Row().Style(trackLine,
-					s.When(func() bool { return rowIdx.Get() > 0 }, s.BorderWidth(1, 0, 0, 0), s.BorderColor(kit.BorderSubtle)),
-					s.Hover(s.Background(s.Palette.SurfaceHover)),
-					s.When(func() bool { return selected.Is(path) }, s.Background(kit.Tint), s.Hover(s.Background(kit.Tint))),
-					s.When(func() bool { return !rowChecked.Get() }, s.Opacity(0.5)),
-				).OnClick(func() { m.Selected.Set(path) }).
-					OnDrop(func(from string, _ ui.Point) { m.MovePath(from, path) }).
-					Children(func() {
-						ui.Icon(lucide.GripVertical()).Style(s.Size(14), s.MarginX(9), kit.ToneSecondary).Tooltip(m.tr("files.move")).Drag(path)
-						kit.Checkbox(check, "").Label(filename).Style(s.Width(26)).OnChange(func() { m.CheckPath(path, check.Peek()) })
-						ui.Text(rowNum).Style(s.Width(46), kit.TextCaption, kit.ToneSecondary)
-						for _, k := range config.Columns {
-							ui.Show(m.Columns[k], func() {
-								val := filename
-								if k != config.ColumnFilename {
-									val = ui.NewMemo(func() string {
-										i := rowIdx.Get()
-										files := m.Files.Get()
-										if i < 0 || i >= len(files) {
-											return ""
-										}
-										return files[i].Values[k]
-									})
-								}
-								el := ui.Text(val).Style(columnCellStyle(k), kit.TextEllipsis, s.When(k == config.ColumnFilename, kit.TextMedium))
-								if k == config.ColumnFilename {
-									el.Tooltip(path)
-								} else {
-									el.Tooltip(val)
-								}
-							})
-						}
-					})
+		// Keep RowStyle after SelectionColor/SelectionTextColor so they don't overwrite the row border.
+		tb.Rows.
+			SelectionColor(kit.Tint).
+			SelectionTextColor(s.Palette.Text).
+			KeepAccent().
+			RowStyle(s.Of(s.Radius(0), s.BorderWidth(0, 0, 1, 0), s.BorderColor(kit.BorderSubtle))).
+			OnKey(func(ev ui.KeyEvent) bool {
+				if ev.Mods == 0 && (ev.Key == ui.KeyDelete || ev.Key == ui.KeyBackspace) {
+					return m.RemoveSelected()
+				}
+				return false
 			})
+
+		tb.HeaderCell(func(cell ui.Element, col int) {
+			id := cols[col].ID
+			switch id {
+			case columnCheckID:
+				cell.Style(s.Padding(0))
+				// Position absolutely to bypass ui.Table's hidden empty title node and gap.
+				ui.Row().Style(
+					s.Position(s.Absolute), s.Insets(0),
+					s.Align(s.Center), s.Justify(s.Center),
+				).Children(func() {
+					kit.TriCheckbox(all, m.tr("common.all")).Disabled(func() bool { return len(m.Files.Get()) == 0 }).OnChange(func() {
+						m.Check(-1, all.Peek() == ui.CheckOn)
+					})
+				})
+			case columnIndexID:
+				cell.Label(m.tr("files.index"))
+				ui.Row().Style(
+					s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(10), s.Right(10),
+					s.Align(s.Center), kit.TextCaption, kit.ToneSecondary,
+				).Children(func() {
+					ui.Text(m.tr("files.index")).Style(kit.TextEllipsis, s.MinWidth(0))
+				})
+			default:
+				active := func() bool { return m.SortKey.Get() == id }
+				cell.Label(m.tr("field." + id)).Focusable().OnClick(func() { m.Sort(id) })
+				ui.Effect(func() {
+					dir := ui.SortNone
+					if active() {
+						if m.Desc.Get() {
+							dir = ui.SortDescending
+						} else {
+							dir = ui.SortAscending
+						}
+					}
+					cell.Sort(dir)
+				})
+				ui.Row().Style(
+					s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(10), s.Right(10),
+					s.Align(s.Center), s.Justify(cols[col].Align), s.Gap(5), s.Cursor(s.CursorPointer),
+					kit.TextCaption, kit.TextStrong, kit.ToneSecondary,
+					s.Hover(kit.TonePrimary), kit.ButtonMotion,
+					s.When(active, kit.ToneAccent, s.Hover(kit.ToneAccent)),
+				).Children(func() {
+					sortIcon := func() {
+						ui.Show(active, func() {
+							ui.Icon(func() *ui.SVG {
+								if m.Desc.Get() {
+									return lucide.ArrowDown()
+								}
+								return lucide.ArrowUp()
+							}).Style(s.Size(14), s.NoShrink(true))
+						})
+					}
+					if cols[col].Align == s.End {
+						sortIcon()
+					}
+					ui.Text(m.tr("field."+id)).Style(kit.TextEllipsis, s.MinWidth(0))
+					if cols[col].Align != s.End {
+						sortIcon()
+					}
+				})
+			}
 		})
 	})
 }

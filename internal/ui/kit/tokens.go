@@ -93,9 +93,28 @@ var (
 	// Motion curves and transitions.
 	EaseOut       = ui.CubicBezier(.215, .61, .355, 1)
 	SoftEase      = ui.CubicBezier(.32, .72, 0, 1)
+	popupExitEase = ui.CubicBezier(.4, 0, 1, 1)
 	ControlMotion = ui.Animation{Duration: 90 * time.Millisecond, Ease: EaseOut}
 	ColorMotion   = ui.Animate(&ui.Transition{Colors: true, Animation: ControlMotion})
 	ButtonMotion  = ui.Animate(&ui.Transition{Colors: true, Animation: ui.Animation{Duration: 90 * time.Millisecond, Ease: SoftEase}})
+	popupEnter    = s.Of(
+		s.Enter(s.Opacity(0), s.Y(-4)),
+		ui.Animate(&ui.Transition{
+			Opacity:   true,
+			Pose:      true,
+			Flip:      true,
+			Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: SoftEase},
+		}),
+	)
+	popupExit = s.Of(
+		s.Exit(s.Opacity(0), s.Y(-4)),
+		ui.Animate(&ui.Transition{
+			Opacity:      true,
+			Pose:         true,
+			ExitDuration: 110 * time.Millisecond,
+			ExitEase:     popupExitEase,
+		}),
+	)
 
 	// Shared surface presets.
 	FieldFocus = s.Of(s.BorderColor(Accent), s.Shadow(s.BoxShadow{Spread: 2, Color: Accent.Alpha(.12)}))

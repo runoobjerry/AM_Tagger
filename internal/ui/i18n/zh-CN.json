@@ -22,7 +22,7 @@
   "toolbar.settings": "更多设置",
 
   "files.title": "文件列表",
-  "files.selected": "已选",
+  "files.selected": "已选择 {selected} / {total} 项",
   "files.importFiles": "导入文件",
   "files.importFolder": "导入文件夹",
   "files.clear": "清空列表",

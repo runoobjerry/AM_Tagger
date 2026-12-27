@@ -49,12 +49,15 @@ func Empty[T ui.StringValue](icon *ui.SVG, title string, desc T) {
 	})
 }
 
-// Popover mounts a trigger element and a styled popup panel managed by an internal open signal.
+// Popover mounts a trigger element and a styled popup panel built on ui.PopoverBase
+// with the same enter/exit motion as Select.
 func Popover(trigger func(open func()) ui.Element, body func()) {
 	open := ui.NewSignal(false)
-	el := trigger(func() { open.Set(true) })
-	ui.Popover(el, open, func(panel ui.Element) {
-		panel.Style(Popup, s.Gap(12))
-		body()
-	})
+	el := trigger(func() { open.Set(!open.Peek()) })
+	ui.PopoverBase(el, open, func(panel ui.Element) {
+		// Enter lives on the layer root (children of a brand-new parent skip Enter),
+		// while Exit lives on the inner card so leaveLayer keeps content mounted during exit.
+		panel.Style(popupEnter)
+		ui.Column().Style(Popup, popupExit, s.Gap(12)).Children(body)
+	}, ui.Placement{Offset: 4})
 }

@@ -74,9 +74,9 @@ func TestWorkspace(t *testing.T) {
 		t.Fatal(m.Filename(false))
 	}
 	m.Fields["title"].Set(false)
-	m.Columns["year"].Set(true)
+	m.Columns["year"].Set(false)
 	tt.Frame()
-	if m.snapshot().Write.Fields["title"] || !m.snapshot().UI.Columns["year"] {
+	if m.snapshot().Write.Fields["title"] || m.snapshot().UI.Columns["year"] {
 		t.Fatal("options")
 	}
 	m.Preview.Set(false)

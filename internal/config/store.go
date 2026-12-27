@@ -176,8 +176,8 @@ func Defaults() Settings {
 	for _, k := range Fields {
 		s.Write.Fields[k] = true
 	}
-	for i, k := range Columns {
-		s.UI.Columns[k] = i < 3
+	for _, k := range Columns {
+		s.UI.Columns[k] = true
 	}
 	return s
 }
