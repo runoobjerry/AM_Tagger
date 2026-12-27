@@ -30,7 +30,7 @@
   "files.openPreview": "展开预览",
   "files.index": "序号",
   "files.move": "拖动调整顺序",
-  "files.empty": "将 M4A 或 MP4 文件拖到这里",
+  "files.empty": "将 M4A 文件拖到这里",
   "files.dropHint": "也可以从右上角导入文件或文件夹",
 
   "field.filename": "文件名",

@@ -48,7 +48,7 @@ func sample(t *testing.T, files ...string) Batch {
 }
 
 func TestScanMatchSort(t *testing.T) {
-	b := sample(t, "10.m4a", "2.m4a", "b.mp4", "Cover.mp4", "other.flac")
+	b := sample(t, "10.m4a", "2.m4a", "b.m4a", "b.mp4", "other.flac")
 	f := b.Files
 	if len(f) != 3 || f[0].Values["filename"] != "2.m4a" {
 		t.Fatal(f)
@@ -428,7 +428,7 @@ func TestTempIdentityAndNoOverwrite(t *testing.T) {
 }
 
 func TestOnlyClear(t *testing.T) {
-	b := sample(t, "source.mp4")
+	b := sample(t, "source.m4a")
 	must(t, b.Write(t.Context(), nil).Items[0].Err)
 	var err error
 	b.Files, err = Scan([]string{b.Files[0].Path})

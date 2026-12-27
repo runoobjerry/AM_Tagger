@@ -24,7 +24,7 @@ const (
 func (m *Model) pick(dir bool) {
 	opts := mygo.OpenDialogOptions{Multiple: true, Directory: dir}
 	if !dir {
-		opts.Filters = []mygo.FileFilter{{Name: "M4A / MP4", Extensions: []string{"m4a", "mp4"}}}
+		opts.Filters = []mygo.FileFilter{{Name: "M4A", Extensions: []string{"m4a"}}}
 	}
 	paths, err := mygo.Dialog.Open(opts)
 	if err != nil {

@@ -25,8 +25,7 @@ type File struct {
 }
 
 func supported(name string) bool {
-	ext := strings.ToLower(filepath.Ext(name))
-	return (ext == ".mp4" || ext == ".m4a") && !strings.EqualFold(filepath.Base(name), "cover.mp4")
+	return strings.EqualFold(filepath.Ext(name), ".m4a")
 }
 
 func Scan(paths []string) ([]File, error) {

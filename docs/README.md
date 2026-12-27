@@ -1,6 +1,6 @@
 # AM Tagger 开发文档索引
 
-AM Tagger 在 Windows 和 macOS 上按 Apple Music 专辑链接为本地 M4A、MP4 文件打标。
+AM Tagger 在 Windows 和 macOS 上按 Apple Music 专辑链接为本地 M4A 文件打标。
 
 [开发行为规范](../AGENTS.md) · [GNU AGPL v3](../LICENSE)
 

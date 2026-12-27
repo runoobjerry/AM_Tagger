@@ -30,7 +30,7 @@
   "files.openPreview": "Open preview",
   "files.index": "No.",
   "files.move": "Drag to reorder",
-  "files.empty": "Drop M4A or MP4 files here",
+  "files.empty": "Drop M4A files here",
   "files.dropHint": "Or import files or folders from the toolbar above",
 
   "field.filename": "Filename",
