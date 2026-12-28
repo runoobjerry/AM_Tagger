@@ -75,17 +75,99 @@ func TestScanMatchSort(t *testing.T) {
 	b.Album.Tracks = b.Album.Tracks[:3]
 	b.Album.Tracks[0].Video = true
 	f[0].Checked = false
-	slots := Match(f, b.Album)
-	if slots[1].Track.Number != 3 || slots[2].Track != nil {
+	slots := Match(f, b.Album, false)
+	if slots[1].Track.Number != 3 || slots[1].TrackIndex != 2 || slots[2].Track != nil || slots[2].TrackIndex != 0 {
 		t.Fatal(slots)
 	}
 	Move(f, 0, 1)
-	slots = Match(f, b.Album)
-	if slots[1].File.Checked || slots[0].Track.Number != 2 {
+	slots = Match(f, b.Album, false)
+	if slots[1].File.Checked || slots[0].Track.Number != 2 || slots[0].TrackIndex != 1 {
 		t.Fatal(slots)
 	}
 	if r := b.Write(t.Context(), nil); r.Skipped != 2 || r.Success != 1 {
 		t.Fatal(r)
+	}
+}
+
+func TestMatchByTrack(t *testing.T) {
+	// Single-disc album: skips videos, missing disc defaults to 1, duplicates claim 1-to-1 even if unchecked.
+	single := &applemusic.Album{
+		Name: "Single",
+		Tracks: []applemusic.Track{
+			{Title: "MV", Number: 1, Disc: 1, Discs: 1, Video: true},
+			{Title: "T1", Number: 1, Disc: 1, Discs: 1},
+			{Title: "T2", Number: 2, Disc: 1, Discs: 1},
+		},
+	}
+	files := []File{
+		{Path: "a.m4a", Checked: false, Values: map[string]string{config.FieldTrack: "02", config.FieldDisc: ""}},
+		{Path: "b.m4a", Checked: true, Values: map[string]string{config.FieldTrack: "2", config.FieldDisc: "1"}},
+		{Path: "c.m4a", Checked: true, Values: map[string]string{config.FieldTrack: "1", config.FieldDisc: "2"}},
+		{Path: "d.m4a", Checked: true, Values: map[string]string{config.FieldTrack: "1", config.FieldDisc: ""}},
+		{Path: "e.m4a", Checked: true, Values: map[string]string{config.FieldTrack: "", config.FieldDisc: "1"}},
+	}
+	slots := Match(files, single, true)
+	if slots[0].Track == nil || slots[0].Track.Title != "T2" || slots[0].TrackIndex != 2 {
+		t.Fatalf("slot 0 mismatch: %+v", slots[0])
+	}
+	if slots[1].Track != nil || slots[1].TrackIndex != 0 {
+		t.Fatalf("duplicate slot 1 should stay unmatched: %+v", slots[1])
+	}
+	if slots[2].Track != nil || slots[2].TrackIndex != 0 {
+		t.Fatalf("wrong disc slot 2 should stay unmatched: %+v", slots[2])
+	}
+	if slots[3].Track == nil || slots[3].Track.Title != "T1" || slots[3].TrackIndex != 1 {
+		t.Fatalf("slot 3 mismatch: %+v", slots[3])
+	}
+	if slots[4].Track != nil || slots[4].TrackIndex != 0 {
+		t.Fatalf("missing track slot 4 should stay unmatched: %+v", slots[4])
+	}
+
+	// Multi-disc album: missing disc must not match; matched TrackIndex is continuous across non-video tracks.
+	multi := &applemusic.Album{
+		Name: "Multi",
+		Tracks: []applemusic.Track{
+			{Title: "D1T1", Number: 1, Disc: 1, Discs: 2},
+			{Title: "D1MV", Number: 2, Disc: 1, Discs: 2, Video: true},
+			{Title: "D2T1", Number: 1, Disc: 2, Discs: 2},
+		},
+	}
+	multiFiles := []File{
+		{Path: "nodisc.m4a", Checked: true, Values: map[string]string{config.FieldTrack: "1", config.FieldDisc: ""}},
+		{Path: "d2t1.m4a", Checked: true, Values: map[string]string{config.FieldTrack: "1", config.FieldDisc: "02"}},
+	}
+	multiSlots := Match(multiFiles, multi, true)
+	if multiSlots[0].Track != nil || multiSlots[0].TrackIndex != 0 {
+		t.Fatalf("missing disc in multi-disc album should stay unmatched: %+v", multiSlots[0])
+	}
+	if multiSlots[1].Track == nil || multiSlots[1].Track.Title != "D2T1" || multiSlots[1].TrackIndex != 2 {
+		t.Fatalf("multi-disc slot 1 mismatch: %+v", multiSlots[1])
+	}
+
+	// Batch.Write uses Options.MatchByTrack and leaves unmatched files untouched.
+	b := sample(t, "first.m4a", "second.m4a")
+	b.Options.MatchByTrack = true
+	b.Album.Tracks[0].Title = "Track One"
+	b.Album.Tracks[1].Title = "Track Two"
+	b.Files[0].Values[config.FieldTrack] = "2"
+	b.Files[0].Values[config.FieldDisc] = ""
+	b.Files[1].Values[config.FieldTrack] = "99"
+	b.Files[1].Values[config.FieldDisc] = "1"
+	beforeUnmatched, err := os.ReadFile(b.Files[1].Path)
+	must(t, err)
+	r := b.Write(t.Context(), nil)
+	if r.Success != 1 || r.Skipped != 1 || r.Failed != 0 {
+		t.Fatalf("unexpected write report: %+v", r)
+	}
+	tags, err := taglib.ReadTags(b.Files[0].Path)
+	must(t, err)
+	if !slices.Equal(tags["TITLE"], []string{"Track Two"}) {
+		t.Fatalf("expected Track Two written to first.m4a, got %v", tags["TITLE"])
+	}
+	afterUnmatched, err := os.ReadFile(b.Files[1].Path)
+	must(t, err)
+	if !bytes.Equal(beforeUnmatched, afterUnmatched) {
+		t.Fatal("unmatched file was modified")
 	}
 }
 
@@ -171,7 +253,7 @@ func TestNamesAndLyrics(t *testing.T) {
 		b.Lyrics.Download = true
 		b.Lyrics.Format = format
 		b.Options.Rename = format == "lrc"
-		s := Match(b.Files, b.Album)[0]
+		s := Match(b.Files, b.Album, false)[0]
 		s.Track.Title = "A:/?*"
 		n, err := Filename(b.Options.Template, b.Album, s)
 		must(t, err)

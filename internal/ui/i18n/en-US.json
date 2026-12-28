@@ -19,6 +19,8 @@
   "toolbar.download": "Download lyrics",
   "toolbar.downloadTokenHint": "Set token in More settings to download lyrics",
   "toolbar.lyricsSettings": "Lyrics settings",
+  "toolbar.matchByTrack": "Match by track/disc",
+  "toolbar.matchByTrackHint": "Match tracks 1-to-1 by local track and disc numbers",
   "toolbar.settings": "More settings",
 
   "files.title": "FILES",
@@ -106,6 +108,9 @@
 
   "write.confirmTitle": "CONFIRM WRITE",
   "write.confirm": "Confirm write",
+  "write.matchMode": "Track pairing",
+  "write.matchMode.order": "List order",
+  "write.matchMode.track": "Track & disc",
   "write.skip": "Don’t ask again",
   "write.writing": "WRITING",
   "write.fetchingCover": "FETCHING ARTWORK...",

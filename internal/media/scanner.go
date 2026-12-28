@@ -173,25 +173,98 @@ func Move(files []File, from, to int) {
 }
 
 type Slot struct {
-	File  File
-	Track *applemusic.Track
+	File       File
+	Track      *applemusic.Track
+	TrackIndex int
 }
 
-func Match(files []File, a *applemusic.Album) []Slot {
+func Match(files []File, a *applemusic.Album, byTrack bool) []Slot {
 	slots := make([]Slot, len(files))
-	j := 0
 	for i, f := range files {
 		slots[i].File = f
-		if a == nil {
-			continue
-		}
+	}
+	if a == nil {
+		return slots
+	}
+	if byTrack {
+		return matchByTrack(slots, a)
+	}
+	j := 0
+	for i := range slots {
 		for j < len(a.Tracks) && a.Tracks[j].Video {
 			j++
 		}
-		if j < len(a.Tracks) {
-			slots[i].Track = &a.Tracks[j]
-			j++
+		if j >= len(a.Tracks) {
+			break
 		}
+		slots[i].Track = &a.Tracks[j]
+		slots[i].TrackIndex = i + 1
+		j++
 	}
 	return slots
+}
+
+type trackKey struct{ disc, number int }
+
+type indexedTrack struct {
+	track *applemusic.Track
+	index int
+}
+
+func matchByTrack(slots []Slot, a *applemusic.Album) []Slot {
+	byKey := make(map[trackKey]indexedTrack, len(a.Tracks))
+	multiDisc := false
+	pos := 0
+	for i := range a.Tracks {
+		t := &a.Tracks[i]
+		if t.Video {
+			continue
+		}
+		pos++
+		disc := max(1, t.Disc)
+		if disc > 1 || t.Discs > 1 {
+			multiDisc = true
+		}
+		if t.Number > 0 {
+			key := trackKey{disc: disc, number: t.Number}
+			if _, exists := byKey[key]; !exists {
+				byKey[key] = indexedTrack{track: t, index: pos}
+			}
+		}
+	}
+	for i := range slots {
+		key, ok := localTrackKey(slots[i].File.Values, multiDisc)
+		if !ok {
+			continue
+		}
+		matched, ok := byKey[key]
+		if !ok {
+			continue
+		}
+		slots[i].Track = matched.track
+		slots[i].TrackIndex = matched.index
+		delete(byKey, key)
+	}
+	return slots
+}
+
+func localTrackKey(values map[string]string, multiDisc bool) (trackKey, bool) {
+	trackNum, err := strconv.Atoi(strings.TrimSpace(values[config.FieldTrack]))
+	if err != nil || trackNum <= 0 {
+		return trackKey{}, false
+	}
+	rawDisc := strings.TrimSpace(values[config.FieldDisc])
+	var discNum int
+	if rawDisc == "" {
+		if multiDisc {
+			return trackKey{}, false
+		}
+		discNum = 1
+	} else {
+		discNum, err = strconv.Atoi(rawDisc)
+		if err != nil || discNum <= 0 {
+			return trackKey{}, false
+		}
+	}
+	return trackKey{disc: discNum, number: trackNum}, true
 }

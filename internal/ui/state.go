@@ -36,39 +36,39 @@ type Toast struct {
 	Args        map[string]any
 }
 type Model struct {
-	Checking                              *ui.Signal[bool]
-	Storefront                            *ui.Signal[string]
-	update                                func(func())
-	fetch                                 func(context.Context, applemusic.Request) (*applemusic.Album, error)
-	match                                 func(context.Context, applemusic.Request, applemusic.MatchQuery) (*applemusic.Album, error)
-	cover                                 func(context.Context, applemusic.Artwork, int) ([]byte, error)
-	validate                              func(context.Context, string) (string, error)
-	clearCache                            func()
-	path                                  string
-	Version                               string
-	URL, Region, Locale, Format, Template *ui.Signal[string]
-	LyricsLocale, LyricsExtra             *ui.Signal[string]
-	LyricsSyllable, LyricsReplace         *ui.Signal[bool]
-	Rename, Download, Clear, SkipConfirm  *ui.Signal[bool]
-	Fields, Columns                       map[string]*ui.Signal[bool]
-	TableLayout                           *ui.Signal[ui.TableLayout]
-	Language, Theme, User                 *ui.Signal[string]
-	Files                                 *ui.Signal[[]media.File]
-	Album                                 *ui.Signal[*applemusic.Album]
-	Cover                                 *ui.Signal[*ui.Bitmap]
-	Slots                                 *ui.Memo[[]media.Slot]
-	Selected, SortKey                     *ui.Signal[string]
-	Desc, Preview, Fetching, Importing    *ui.Signal[bool]
-	Notice                                *ui.Signal[*Toast]
-	Dialog                                *ui.Signal[string]
-	Writing                               *ui.Signal[bool]
-	FetchingCover                         *ui.Signal[bool]
-	PreflightIssues                       *ui.Signal[[]media.Result]
-	Progress                              *ui.Signal[media.Progress]
-	Report                                *ui.Signal[*media.Report]
-	preflightGen                          atomic.Uint64
-	verifyGen                             atomic.Uint64
-	cancel                                context.CancelFunc
+	Checking                                           *ui.Signal[bool]
+	Storefront                                         *ui.Signal[string]
+	update                                             func(func())
+	fetch                                              func(context.Context, applemusic.Request) (*applemusic.Album, error)
+	match                                              func(context.Context, applemusic.Request, applemusic.MatchQuery) (*applemusic.Album, error)
+	cover                                              func(context.Context, applemusic.Artwork, int) ([]byte, error)
+	validate                                           func(context.Context, string) (string, error)
+	clearCache                                         func()
+	path                                               string
+	Version                                            string
+	URL, Region, Locale, Format, Template              *ui.Signal[string]
+	LyricsLocale, LyricsExtra                          *ui.Signal[string]
+	LyricsSyllable, LyricsReplace                      *ui.Signal[bool]
+	Rename, Download, Clear, MatchByTrack, SkipConfirm *ui.Signal[bool]
+	Fields, Columns                                    map[string]*ui.Signal[bool]
+	TableLayout                                        *ui.Signal[ui.TableLayout]
+	Language, Theme, User                              *ui.Signal[string]
+	Files                                              *ui.Signal[[]media.File]
+	Album                                              *ui.Signal[*applemusic.Album]
+	Cover                                              *ui.Signal[*ui.Bitmap]
+	Slots                                              *ui.Memo[[]media.Slot]
+	Selected, SortKey                                  *ui.Signal[string]
+	Desc, Preview, Fetching, Importing                 *ui.Signal[bool]
+	Notice                                             *ui.Signal[*Toast]
+	Dialog                                             *ui.Signal[string]
+	Writing                                            *ui.Signal[bool]
+	FetchingCover                                      *ui.Signal[bool]
+	PreflightIssues                                    *ui.Signal[[]media.Result]
+	Progress                                           *ui.Signal[media.Progress]
+	Report                                             *ui.Signal[*media.Report]
+	preflightGen                                       atomic.Uint64
+	verifyGen                                          atomic.Uint64
+	cancel                                             context.CancelFunc
 }
 
 func New(s config.Settings, path, version string, c *applemusic.Client, update func(func())) *Model {
@@ -95,6 +95,7 @@ func New(s config.Settings, path, version string, c *applemusic.Client, update f
 		Rename:          ui.NewSignal(s.Write.Rename),
 		Download:        ui.NewSignal(s.Lyrics.Download),
 		Clear:           ui.NewSignal(s.Write.Clear),
+		MatchByTrack:    ui.NewSignal(s.Write.MatchByTrack),
 		SkipConfirm:     ui.NewSignal(s.UI.SkipConfirm),
 		Language:        ui.NewSignal(s.UI.Language),
 		Theme:           ui.NewSignal(s.UI.Theme),
@@ -125,7 +126,7 @@ func New(s config.Settings, path, version string, c *applemusic.Client, update f
 	for _, k := range config.Columns {
 		m.Columns[k] = ui.NewSignal(s.UI.Columns[k])
 	}
-	m.Slots = ui.NewMemoFunc(func() []media.Slot { return media.Match(m.Files.Get(), m.Album.Get()) }, func(_, _ []media.Slot) bool { return false })
+	m.Slots = ui.NewMemoFunc(func() []media.Slot { return media.Match(m.Files.Get(), m.Album.Get(), m.MatchByTrack.Get()) }, func(_, _ []media.Slot) bool { return false })
 	return m
 }
 
@@ -151,10 +152,11 @@ func (m *Model) snapshot() config.Settings {
 			Replace:  m.LyricsReplace.Peek(),
 		},
 		Write: config.WriteSettings{
-			Rename:   m.Rename.Peek(),
-			Template: m.Template.Peek(),
-			Clear:    m.Clear.Peek(),
-			Fields:   map[string]bool{},
+			Rename:       m.Rename.Peek(),
+			Template:     m.Template.Peek(),
+			Clear:        m.Clear.Peek(),
+			MatchByTrack: m.MatchByTrack.Peek(),
+			Fields:       map[string]bool{},
 		},
 	}
 	for k, v := range m.Fields {

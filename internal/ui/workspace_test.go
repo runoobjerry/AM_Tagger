@@ -180,3 +180,65 @@ func TestFileListDeleteSelectedRow(t *testing.T) {
 		t.Fatal("deleting rows dropped fetched album")
 	}
 }
+
+func TestMatchByTrackToolbarAndConfirm(t *testing.T) {
+	m, tt, step := mounted(t)
+	tracks(t, m, step)
+
+	files := m.Files.Peek()
+	files[0].Values[config.FieldTrack] = "3"
+	files[0].Values[config.FieldDisc] = ""
+	files[1].Values[config.FieldTrack] = "99"
+	files[1].Values[config.FieldDisc] = "1"
+	files[2].Values[config.FieldTrack] = "1"
+	files[2].Values[config.FieldDisc] = "1"
+	m.Files.Set(files)
+	m.Selected.Set(files[1].Path)
+	tt.Frame()
+
+	// Default order mode shows list order in confirmation dialog.
+	m.RequestWrite()
+	tt.Frame()
+	if _, ok := tt.Find(m.tr("write.matchMode")); !ok {
+		t.Fatal("missing match mode label in confirm dialog")
+	}
+	if _, ok := tt.Find(m.tr("write.matchMode.order")); !ok {
+		t.Fatal("missing order mode value in confirm dialog")
+	}
+	step()
+	m.Dialog.Set("")
+	tt.Frame()
+
+	// Clicking toolbar checkbox enables track/disc pairing, persists config, and updates slots immediately.
+	if err := tt.Click(m.tr("toolbar.matchByTrack")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !m.MatchByTrack.Peek() {
+		t.Fatal("matchByTrack not toggled")
+	}
+	saved, err := config.Load(m.path)
+	if err != nil || !saved.Write.MatchByTrack {
+		t.Fatalf("matchByTrack not persisted: err=%v saved=%+v", err, saved.Write)
+	}
+	if m.Count() != 2 {
+		t.Fatalf("expected 2 matched files, got %d", m.Count())
+	}
+	if _, ok := tt.Find(m.tr("preview.unmatched")); !ok {
+		t.Fatal("expected selected unmatched file to show preview.unmatched")
+	}
+	slots := m.Slots.Get()
+	if slots[0].Track == nil || slots[0].Track.Title != "C" || slots[0].TrackIndex != 3 {
+		t.Fatalf("unexpected slot 0: %+v", slots[0])
+	}
+	if slots[1].Track != nil || slots[2].Track == nil || slots[2].Track.Title != "A" || slots[2].TrackIndex != 1 {
+		t.Fatalf("unexpected slots 1/2: %+v %+v", slots[1], slots[2])
+	}
+
+	m.RequestWrite()
+	tt.Frame()
+	if _, ok := tt.Find(m.tr("write.matchMode.track")); !ok {
+		t.Fatal("missing track/disc mode value in confirm dialog")
+	}
+	step()
+}

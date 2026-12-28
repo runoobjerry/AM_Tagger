@@ -19,6 +19,8 @@
   "toolbar.download": "下载歌词",
   "toolbar.downloadTokenHint": "下载歌词需先在「更多设置」中填写令牌",
   "toolbar.lyricsSettings": "歌词设置",
+  "toolbar.matchByTrack": "按音轨/碟号匹配",
+  "toolbar.matchByTrackHint": "使用本地文件的音轨号和碟号一对一匹配曲目",
   "toolbar.settings": "更多设置",
 
   "files.title": "文件列表",
@@ -106,6 +108,9 @@
 
   "write.confirmTitle": "确认写入",
   "write.confirm": "确认写入",
+  "write.matchMode": "配对方式",
+  "write.matchMode.order": "按列表顺序",
+  "write.matchMode.track": "按音轨与碟号",
   "write.skip": "不再提醒",
   "write.writing": "正在写入",
   "write.fetchingCover": "正在获取封面原图...",

@@ -144,10 +144,11 @@ type LyricsSettings struct {
 }
 
 type WriteSettings struct {
-	Rename   bool            `yaml:"rename"`
-	Template string          `yaml:"template"`
-	Clear    bool            `yaml:"clear"`
-	Fields   map[string]bool `yaml:"fields"`
+	Rename       bool            `yaml:"rename"`
+	Template     string          `yaml:"template"`
+	Clear        bool            `yaml:"clear"`
+	MatchByTrack bool            `yaml:"match_by_track"`
+	Fields       map[string]bool `yaml:"fields"`
 }
 
 func ResolveLyricsLocale(lyricsLocale, locale string) string {

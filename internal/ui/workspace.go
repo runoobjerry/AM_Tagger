@@ -157,6 +157,11 @@ func (m *Model) workspace() {
 				})
 				kit.IconButton(m.tr("toolbar.lyricsSettings"), lucide.SlidersHorizontal(), func() { m.Dialog.Set(dialogLyrics) })
 			})
+			kit.Separator()
+			ui.Row().Style(kit.Row, s.Gap(6)).Children(func() {
+				kit.Checkbox(m.MatchByTrack, m.tr("toolbar.matchByTrack")).OnChange(m.save)
+				ui.Icon(lucide.Info()).Style(s.Size(15), kit.ToneTertiary, s.NoShrink(true)).Tooltip(m.tr("toolbar.matchByTrackHint"))
+			})
 			ui.Box().Style(kit.Grow)
 			kit.IconButton(m.tr("toolbar.settings"), lucide.Settings(), func() { m.Dialog.Set(dialogSettings) })
 		})

@@ -201,6 +201,7 @@ func (m *Model) rows() {
 						if i >= len(slots) || slots[i].Track == nil {
 							return "--"
 						}
+						return strconv.Itoa(slots[i].TrackIndex)
 					}
 					return strconv.Itoa(i + 1)
 				})

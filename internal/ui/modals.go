@@ -164,6 +164,10 @@ func (m *Model) lyricsModal(closeDialog func()) {
 
 func (m *Model) confirmModal(closeDialog func()) {
 	kit.SectionTitle(lucide.Save(), func() string { return fmt.Sprintf("%s (%d)", m.tr("write.confirmTitle"), m.Count()) })
+	matchMode := m.tr("write.matchMode.order")
+	if m.MatchByTrack.Peek() {
+		matchMode = m.tr("write.matchMode.track")
+	}
 	rename := m.toggleText(false)
 	if m.Rename.Peek() {
 		rename = m.Template.Peek()
@@ -179,6 +183,7 @@ func (m *Model) confirmModal(closeDialog func()) {
 				ui.Text(value).Style(kit.Grow, s.TextAlign(s.End), kit.TextEllipsis, s.When(key == "toolbar.rename" && m.Rename.Peek(), kit.TextCode), s.When(key == "fields.clear" && m.Clear.Peek(), kit.ToneDanger)).Tooltip(value)
 			})
 		}
+		summary("write.matchMode", matchMode)
 		summary("toolbar.rename", rename)
 		summary("toolbar.download", lyrics)
 		summary("fields.clear", m.toggleText(m.Clear.Peek()))

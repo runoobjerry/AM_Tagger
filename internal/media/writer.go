@@ -86,7 +86,7 @@ func planLyrics(format, target string, l applemusic.Lyrics) ([]lyricFile, error)
 func (b Batch) plan() []job {
 	jobs := make([]job, len(b.Files))
 	seen := map[string]int{}
-	for i, slot := range Match(b.Files, b.Album) {
+	for i, slot := range Match(b.Files, b.Album, b.Options.MatchByTrack) {
 		j := &jobs[i]
 		j.Slot = slot
 		if !slot.File.Checked || slot.Track == nil {
