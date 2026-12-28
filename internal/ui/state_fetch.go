@@ -86,10 +86,10 @@ func (m *Model) runFetch(wantLyrics, fillURL bool, load func(context.Context) (*
 			img = thumbnail
 		} else if err == nil {
 			thumbnail = nil
-			data, err := m.cover(ctx, a.Artwork, 640)
+			data, err := m.cover(ctx, a.Artwork, 632)
 			coverErr = err
 			if len(data) > 0 {
-				img, coverErr = ui.DecodeBitmapScaled(data, 640)
+				img, coverErr = ui.DecodeBitmapScaled(data, 632)
 				if coverErr != nil {
 					img = nil
 				}
