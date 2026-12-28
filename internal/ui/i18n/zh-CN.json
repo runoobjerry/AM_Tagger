@@ -108,6 +108,7 @@
   "write.confirm": "确认写入",
   "write.skip": "不再提醒",
   "write.writing": "正在写入",
+  "write.fetchingCover": "正在获取封面原图...",
   "write.published": "音频已写入",
   "write.errorTitle": "错误",
   "write.errorDesc": "部分文件写入发生错误，请检查：",

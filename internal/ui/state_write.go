@@ -59,17 +59,20 @@ func (m *Model) Confirm(skip bool) {
 	b := m.batch()
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancel = cancel
+	needsCover := b.NeedsCover()
 	m.Progress.Set(media.Progress{Total: len(b.Files)})
 	m.Report.Set(nil)
+	m.FetchingCover.Set(needsCover)
 	m.Writing.Set(true)
 	m.Dialog.Set(dialogWrite)
 	go func() {
 		defer cancel()
-		if b.NeedsCover() {
+		if needsCover {
 			cover, err := m.cover(ctx, b.Album.Artwork, 0)
 			if err != nil {
 				m.update(func() {
 					m.cancel = nil
+					m.FetchingCover.Set(false)
 					m.Writing.Set(false)
 					m.Dialog.Set(dialogNone)
 					if !errors.Is(err, context.Canceled) {
@@ -79,6 +82,7 @@ func (m *Model) Confirm(skip bool) {
 				return
 			}
 			b.Cover = cover
+			m.update(func() { m.FetchingCover.Set(false) })
 		}
 		r := b.Write(ctx, func(p media.Progress) { m.update(func() { m.Progress.Set(p) }) })
 		b.Cover = nil

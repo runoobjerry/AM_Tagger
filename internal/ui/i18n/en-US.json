@@ -108,6 +108,7 @@
   "write.confirm": "Confirm write",
   "write.skip": "Don’t ask again",
   "write.writing": "WRITING",
+  "write.fetchingCover": "FETCHING ARTWORK...",
   "write.published": "Audio written",
   "write.errorTitle": "ERROR",
   "write.errorDesc": "Errors occurred while writing some files. Please check:",

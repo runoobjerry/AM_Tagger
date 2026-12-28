@@ -62,6 +62,7 @@ type Model struct {
 	Notice                                *ui.Signal[*Toast]
 	Dialog                                *ui.Signal[string]
 	Writing                               *ui.Signal[bool]
+	FetchingCover                         *ui.Signal[bool]
 	PreflightIssues                       *ui.Signal[[]media.Result]
 	Progress                              *ui.Signal[media.Progress]
 	Report                                *ui.Signal[*media.Report]
@@ -113,6 +114,7 @@ func New(s config.Settings, path, version string, c *applemusic.Client, update f
 		Notice:          ui.NewSignal[*Toast](nil),
 		Dialog:          ui.NewSignal(dialogNone),
 		Writing:         ui.NewSignal(false),
+		FetchingCover:   ui.NewSignal(false),
 		PreflightIssues: ui.NewSignalFunc([]media.Result(nil), func(_, _ []media.Result) bool { return false }),
 		Progress:        ui.NewSignal(media.Progress{}),
 		Report:          ui.NewSignal[*media.Report](nil),

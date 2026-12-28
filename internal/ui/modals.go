@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -200,12 +201,30 @@ func (m *Model) confirmModal(closeDialog func()) {
 
 func (m *Model) writeModal(closeDialog func()) {
 	ui.Show(m.Writing, func() {
-		kit.SectionTitle(lucide.Save(), m.tr("write.writing"))
-		ui.ProgressBar(func() float64 { p := m.Progress.Get(); return float64(p.Done) / float64(max(p.Total, 1)) }).Style(s.Width(s.Fill), s.Height(4), s.Radius(2), s.Background(kit.FillTertiary))
+		kit.SectionTitle(lucide.Save(), func() string {
+			if m.FetchingCover.Get() {
+				return m.tr("write.fetchingCover")
+			}
+			return m.tr("write.writing")
+		})
+		progress := ui.AnimateTo(func() float32 {
+			p := m.Progress.Get()
+			return float32(p.Done) / float32(max(p.Total, 1))
+		}, ui.Animation{Duration: 220 * time.Millisecond, Ease: kit.SoftEase})
+		ui.Row().Style(kit.Row, s.Width(s.Fill)).Children(func() {
+			ui.ProgressBar(func() float64 { return float64(progress.Get()) }).Style(kit.Grow, s.Height(4), s.Radius(2), s.Background(kit.FillTertiary))
+			ui.Text(func() string {
+				p := m.Progress.Get()
+				return fmt.Sprintf("%d / %d", p.Done, p.Total)
+			}).Style(kit.TextCaption, kit.ToneSecondary, s.NoWrap(true), s.NoShrink(true))
+		})
 		ui.Text(func() string {
 			p := m.Progress.Get()
-			return fmt.Sprintf("%d / %d   %s → %s", p.Done, p.Total, filepath.Base(p.Source), p.Target)
-		}).Style(s.Width(s.Fill))
+			if p.Source == "" {
+				return ""
+			}
+			return fmt.Sprintf("%s → %s", filepath.Base(p.Source), p.Target)
+		}).Style(s.Width(s.Fill), kit.TextEllipsis)
 		kit.SecondaryButton(m.tr("common.cancel"), m.Cancel)
 	}, func() {
 		r := m.Report.Peek()
