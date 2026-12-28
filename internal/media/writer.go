@@ -247,7 +247,7 @@ func (b Batch) write(j job, covered map[string]bool) (bool, error) {
 		cover = b.Cover
 	}
 	needCover := len(cover) > 0 && !covered[dir]
-	tags := b.tagsFor(j.Track)
+	tags := b.tagsFor(j.File.Path, j.Track)
 	edit := len(tags) > 0 || len(cover) > 0 || b.Options.Clear
 	if !edit && old == j.target && len(j.lyrics) == 0 {
 		return false, errNoChanges
@@ -293,16 +293,22 @@ func (b Batch) write(j job, covered map[string]bool) (bool, error) {
 	if edit || old != j.target { //nolint:nestif // copy, tag, re-verify, and exclusive publish must stay coupled to the staging cleanup scope
 		name := "audio" + filepath.Ext(old)
 		defer func() { _ = stage.Remove(name) }()
-		id, err := copyAudio(root, stage, old, name, j.File.info)
+		rel := filepath.Join(work, name)
+		temp := filepath.Join(dir, rel)
+		flacEdit := edit && isFLAC(old)
+		var id os.FileInfo
+		if flacEdit {
+			id, err = writeFLACAudio(root, stage, old, name, j.File.info, tags, b.Options.Clear, cover)
+		} else {
+			id, err = copyAudio(root, stage, old, name, j.File.info)
+		}
 		if err != nil {
 			return false, err
 		}
-		rel := filepath.Join(work, name)
-		temp := filepath.Join(dir, rel)
 		if err = checkTemp(dir, temp, id); err != nil {
 			return false, err
 		}
-		if edit {
+		if edit && !flacEdit {
 			if err = writeTags(temp, tags, b.Options.Clear, cover); err != nil {
 				return false, err
 			}

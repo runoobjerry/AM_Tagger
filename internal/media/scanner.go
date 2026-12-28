@@ -24,8 +24,13 @@ type File struct {
 	info       os.FileInfo
 }
 
+func isFLAC(name string) bool {
+	return strings.EqualFold(filepath.Ext(name), ".flac")
+}
+
 func supported(name string) bool {
-	return strings.EqualFold(filepath.Ext(name), ".m4a")
+	ext := filepath.Ext(name)
+	return strings.EqualFold(ext, ".m4a") || strings.EqualFold(ext, ".flac")
 }
 
 func Scan(paths []string) ([]File, error) {
@@ -81,7 +86,13 @@ func read(root, path string) (File, error) {
 	if err != nil {
 		return File{}, err
 	}
-	tags, err := taglib.ReadTags(path)
+	flac := isFLAC(path)
+	var tags map[string][]string
+	if flac {
+		tags, err = readFLACTags(path)
+	} else {
+		tags, err = taglib.ReadTags(path)
+	}
 	if err != nil {
 		return File{}, err
 	}
@@ -94,9 +105,23 @@ func read(root, path string) (File, error) {
 		}
 		return ""
 	}
-	year, _, _ := strings.Cut(get("DATE"), "-")
-	track, tracks, _ := strings.Cut(get("TRACKNUMBER"), "/")
-	disc, discs, _ := strings.Cut(get("DISCNUMBER"), "/")
+	year, _, _ := strings.Cut(cmp.Or(first("DATE"), first("YEAR")), "-")
+	track, tracks, _ := strings.Cut(first("TRACKNUMBER"), "/")
+	track, tracks = strings.TrimSpace(track), strings.TrimSpace(tracks)
+	if tracks == "" {
+		tracks = cmp.Or(first("TRACKTOTAL"), first("TOTALTRACKS"))
+	}
+	disc, discs, _ := strings.Cut(first("DISCNUMBER"), "/")
+	disc, discs = strings.TrimSpace(disc), strings.TrimSpace(discs)
+	if discs == "" {
+		discs = cmp.Or(first("DISCTOTAL"), first("TOTALDISCS"))
+	}
+	var upc string
+	if flac {
+		upc = cmp.Or(first("BARCODE"), first("UPC"))
+	} else {
+		upc = cmp.Or(first("UPC"), first("BARCODE"))
+	}
 	return File{root, path, true, map[string]string{
 		config.ColumnFilename:     filepath.Base(path),
 		config.FieldTitle:         get("TITLE"),
@@ -109,7 +134,8 @@ func read(root, path string) (File, error) {
 		config.ColumnTrackTotal:   tracks,
 		config.FieldDisc:          disc,
 		config.ColumnDiscTotal:    discs,
-		config.FieldUPC:           first("UPC"),
+		config.ColumnFormat:       strings.ToUpper(strings.TrimPrefix(filepath.Ext(path), ".")),
+		config.FieldUPC:           upc,
 		config.FieldITunesAlbumID: first("ITUNESALBUMID"),
 	}, info}, nil
 }

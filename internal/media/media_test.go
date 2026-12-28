@@ -6,6 +6,7 @@ import (
 	"errors"
 	"image"
 	"image/jpeg"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,12 +32,18 @@ func sample(t *testing.T, files ...string) Batch {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	must(t, err)
-	raw, err := os.ReadFile("../../testdata/silence.m4a")
+	m4aRaw, err := os.ReadFile("../../testdata/silence.m4a")
+	must(t, err)
+	flacRaw, err := os.ReadFile("../../testdata/silence.flac")
 	must(t, err)
 	a := &applemusic.Album{Name: "专辑", Artist: "A & B", Label: "studio", UPC: "123", Copyright: "2026", Date: "2026-03-01"}
 	l, err := applemusic.ParseLyrics(`<tt><songwriter>W</songwriter><p begin="2.345">歌</p></tt>`)
 	must(t, err)
 	for i, f := range files {
+		raw := m4aRaw
+		if isFLAC(f) {
+			raw = flacRaw
+		}
 		must(t, os.WriteFile(filepath.Join(dir, f), raw, 0o644))
 		a.Tracks = append(a.Tracks, applemusic.Track{Title: "春", Artist: "A, B", Composer: "C & D", Genre: "Pop", Number: i + 1, Total: len(files), Disc: 1, Discs: 1, ISRC: "XX", Lyrics: l, Credits: map[string][]string{"Guitar": {"Jim", "Ada"}, "Lyrics": {"L1"}}})
 	}
@@ -48,7 +55,7 @@ func sample(t *testing.T, files ...string) Batch {
 }
 
 func TestScanMatchSort(t *testing.T) {
-	b := sample(t, "10.m4a", "2.m4a", "b.m4a", "b.mp4", "other.flac")
+	b := sample(t, "10.m4a", "2.m4a", "b.m4a", "b.mp4", "other.wav")
 	f := b.Files
 	if len(f) != 3 || f[0].Values["filename"] != "2.m4a" {
 		t.Fatal(f)
@@ -235,13 +242,13 @@ func TestRoundTrip(t *testing.T) {
 func TestLyricistMapping(t *testing.T) {
 	b := sample(t, "no-credit.m4a")
 	b.Album.Tracks[0].Credits = map[string][]string{"Guitar": {"Jim"}}
-	got := b.tagsFor(&b.Album.Tracks[0])
+	got := b.tagsFor(b.Files[0].Path, &b.Album.Tracks[0])
 	if !slices.Equal(got["LYRICS"], []string{"歌"}) || len(got["LYRICIST"]) != 0 {
 		t.Fatalf("expected lyrics text without lyricist from TTML, got %v", got)
 	}
 
 	b.Album.Tracks[0].Credits = map[string][]string{"Lyrics": {"L1, L2"}, "Lyricist": {"L2", "L3"}}
-	got = b.tagsFor(&b.Album.Tracks[0])
+	got = b.tagsFor(b.Files[0].Path, &b.Album.Tracks[0])
 	if !slices.Equal(got["LYRICS"], []string{"歌"}) || !slices.Equal(got["LYRICIST"], []string{"L2", "L3", "L1"}) || len(got["CREDIT LYRICS"]) != 0 || len(got["CREDIT LYRICIST"]) != 0 {
 		t.Fatalf("unexpected lyricist mapping: %v", got)
 	}
@@ -601,5 +608,296 @@ func TestScanDeduplicatesCaseInsensitivePaths(t *testing.T) {
 	must(t, err)
 	if len(files) != 1 {
 		t.Fatalf("expected 1 deduplicated file, got %d: %+v", len(files), files)
+	}
+}
+
+func TestFLACRoundTrip(t *testing.T) {
+	b := sample(t, "sample.flac")
+	p := b.Files[0].Path
+	b.Album.Tracks[0].Number = 2
+	b.Album.Tracks[0].Total = 10
+	b.Album.Tracks[0].Disc = 1
+	b.Album.Tracks[0].Discs = 2
+	var coverBuf bytes.Buffer
+	must(t, jpeg.Encode(&coverBuf, image.NewRGBA(image.Rect(0, 0, 3, 2)), nil))
+	b.Cover = coverBuf.Bytes()
+
+	r := b.Write(t.Context(), nil)
+	must(t, r.Items[0].Err)
+
+	tags, err := taglib.ReadTags(p)
+	must(t, err)
+	for k, v := range map[string]string{
+		"TITLE":       "春",
+		"ARTIST":      "A|B",
+		"COMPOSER":    "C|D",
+		"ALBUM":       "专辑",
+		"ALBUMARTIST": "A|B",
+		"TRACKNUMBER": "2",
+		"TRACKTOTAL":  "10",
+		"DISCNUMBER":  "1",
+		"DISCTOTAL":   "2",
+		"DATE":        "2026-03-01",
+		"GENRE":       "Pop",
+		"BARCODE":     "123",
+		"ISRC":        "XX",
+		"LABEL":       "studio",
+		"COPYRIGHT":   "2026",
+		"GUITAR":      "Jim|Ada",
+		"LYRICS":      "歌",
+		"LYRICIST":    "L1",
+	} {
+		if strings.Join(tags[k], "|") != v {
+			t.Errorf("%s: got %v, want %q", k, tags[k], v)
+		}
+	}
+	if len(tags["UPC"]) != 0 || len(tags["TOTALTRACKS"]) != 0 || len(tags["TOTALDISCS"]) != 0 {
+		t.Fatalf("unexpected alias tags written to FLAC: %v", tags)
+	}
+
+	props, err := taglib.ReadProperties(p)
+	must(t, err)
+	if len(props.Images) != 1 || props.Images[0].Description != "" || props.Images[0].MIMEType != "image/jpeg" {
+		t.Fatalf("unexpected FLAC image metadata: %+v", props.Images)
+	}
+	im, err := taglib.ReadImage(p)
+	must(t, err)
+	if !bytes.Equal(im, b.Cover) {
+		t.Fatal("embedded FLAC cover mismatch")
+	}
+
+	scanned, err := Scan([]string{p})
+	must(t, err)
+	v := scanned[0].Values
+	if v[config.ColumnFormat] != "FLAC" || v[config.FieldTrack] != "2" || v[config.ColumnTrackTotal] != "10" ||
+		v[config.FieldDisc] != "1" || v[config.ColumnDiscTotal] != "2" || v[config.FieldUPC] != "123" || v[config.ColumnYear] != "2026" {
+		t.Fatalf("unexpected scanned FLAC values: %+v", v)
+	}
+
+	b.Files = scanned
+	b.Options.Fields = map[string]bool{}
+	b.Options.Clear = true
+	b.Cover = nil
+	r = b.Write(t.Context(), nil)
+	must(t, r.Items[0].Err)
+	cleared, err := taglib.ReadTags(p)
+	must(t, err)
+	im, err = taglib.ReadImage(p)
+	must(t, err)
+	if len(cleared) != 0 || len(im) != 0 {
+		t.Fatalf("expected cleared FLAC tags and cover, got tags=%v coverLen=%d", cleared, len(im))
+	}
+}
+
+func TestFLACMergeSynonymCleanupAndPreservation(t *testing.T) {
+	b := sample(t, "legacy.flac")
+	p := b.Files[0].Path
+	must(t, taglib.WriteTags(p, map[string][]string{
+		"TITLE":       {"Old Title"},
+		"YEAR":        {"2020"},
+		"TRACKNUMBER": {"1"},
+		"TOTALTRACKS": {"9"},
+		"DISCNUMBER":  {"1"},
+		"TOTALDISCS":  {"4"},
+		"UPC":         {"999"},
+		"COMMENT":     {"keep me"},
+	}, taglib.Clear))
+
+	scanned, err := Scan([]string{p})
+	must(t, err)
+	v := scanned[0].Values
+	if v[config.ColumnYear] != "2020" || v[config.ColumnTrackTotal] != "9" || v[config.ColumnDiscTotal] != "4" || v[config.FieldUPC] != "999" {
+		t.Fatalf("expected legacy FLAC aliases to scan cleanly, got %+v", v)
+	}
+
+	b.Files = scanned
+	b.Album.Tracks[0].Number = 2
+	b.Album.Tracks[0].Total = 12
+	b.Album.UPC = "888"
+	b.Options.Clear = false
+	b.Options.Fields = map[string]bool{
+		config.FieldTrack: true,
+		config.FieldUPC:   true,
+	}
+	r := b.Write(t.Context(), nil)
+	must(t, r.Items[0].Err)
+
+	got, err := taglib.ReadTags(p)
+	must(t, err)
+	if !slices.Equal(got["TRACKNUMBER"], []string{"2"}) || !slices.Equal(got["TRACKTOTAL"], []string{"12"}) || len(got["TOTALTRACKS"]) != 0 {
+		t.Fatalf("expected TRACKTOTAL written and TOTALTRACKS removed, got %v", got)
+	}
+	if !slices.Equal(got["BARCODE"], []string{"888"}) || len(got["UPC"]) != 0 {
+		t.Fatalf("expected BARCODE written and UPC removed, got %v", got)
+	}
+	if !slices.Equal(got["TOTALDISCS"], []string{"4"}) || !slices.Equal(got["TITLE"], []string{"Old Title"}) || !slices.Equal(got["COMMENT"], []string{"keep me"}) {
+		t.Fatalf("unchecked fields must be preserved, got %v", got)
+	}
+}
+
+func TestFLACCreditsValidationAndReservedKeys(t *testing.T) {
+	b := sample(t, "credits.flac")
+	b.Album.Tracks[0].Number = 1
+	b.Album.Tracks[0].Total = 8
+	b.Album.Tracks[0].Credits = map[string][]string{
+		"Mixing Engineer":        {"Alice"},
+		"作曲":                     {"Bob"},
+		"Bad=Key":                {"Carol"},
+		"Tilde~Key":              {"Dave"},
+		"TrackTotal":             {"Eve"},
+		"Barcode":                {"Frank"},
+		"Metadata_Block_Picture": {"Grace"},
+	}
+	b.Options.Fields = map[string]bool{
+		config.FieldTrack:   true,
+		config.FieldUPC:     true,
+		config.FieldCredits: true,
+	}
+	r := b.Write(t.Context(), nil)
+	must(t, r.Items[0].Err)
+
+	got, err := taglib.ReadTags(b.Files[0].Path)
+	must(t, err)
+	if !slices.Equal(got["MIXING ENGINEER"], []string{"Alice"}) {
+		t.Fatalf("expected valid space credit key preserved, got %v", got)
+	}
+	for _, bad := range []string{"作曲", "BAD=KEY", "TILDE~KEY"} {
+		if len(got[bad]) != 0 {
+			t.Fatalf("expected illegal Vorbis key %q skipped, got %v", bad, got[bad])
+		}
+	}
+	if !slices.Equal(got["TRACKTOTAL"], []string{"8"}) || !slices.Equal(got["CREDIT TRACKTOTAL"], []string{"Eve"}) {
+		t.Fatalf("expected TRACKTOTAL collision avoided, got %v", got)
+	}
+	if !slices.Equal(got["BARCODE"], []string{"123"}) || !slices.Equal(got["CREDIT BARCODE"], []string{"Frank"}) {
+		t.Fatalf("expected BARCODE collision avoided, got %v", got)
+	}
+	if !slices.Equal(got["CREDIT METADATA_BLOCK_PICTURE"], []string{"Grace"}) {
+		t.Fatalf("expected METADATA_BLOCK_PICTURE collision avoided, got %v", got)
+	}
+}
+
+func TestMixedM4AAndFLACDirectory(t *testing.T) {
+	b := sample(t, "01.flac", "01.m4a")
+	if len(b.Files) != 2 {
+		t.Fatalf("expected 2 mixed files scanned, got %d", len(b.Files))
+	}
+	if b.Files[0].Values[config.ColumnFormat] != "FLAC" || b.Files[1].Values[config.ColumnFormat] != "M4A" {
+		t.Fatalf("unexpected formats: %+v", b.Files)
+	}
+
+	b.Lyrics.Download = true
+	issues := b.Preflight()
+	if len(issues) != 2 || !errors.Is(issues[0].Err, ErrConflict) || !errors.Is(issues[1].Err, ErrConflict) {
+		t.Fatalf("expected same-stem sidecar lyrics conflict, got %+v", issues)
+	}
+
+	b.Lyrics.Download = false
+	b.Options.Rename = true
+	b.Options.Template = "{track:02d} - {title}"
+	r := b.Write(t.Context(), nil)
+	if r.Success != 2 || r.Failed != 0 {
+		t.Fatalf("expected mixed batch write success, got %+v", r)
+	}
+	dir := filepath.Dir(b.Files[0].Path)
+	flacTags, err := taglib.ReadTags(filepath.Join(dir, "01 - 春.flac"))
+	must(t, err)
+	m4aTags, err := taglib.ReadTags(filepath.Join(dir, "02 - 春.m4a"))
+	must(t, err)
+	if !slices.Equal(flacTags["TRACKNUMBER"], []string{"1"}) || !slices.Equal(flacTags["TRACKTOTAL"], []string{"2"}) || !slices.Equal(flacTags["BARCODE"], []string{"123"}) {
+		t.Fatalf("unexpected FLAC tags in mixed batch: %v", flacTags)
+	}
+	if !slices.Equal(m4aTags["TRACKNUMBER"], []string{"2/2"}) || !slices.Equal(m4aTags["UPC"], []string{"123"}) {
+		t.Fatalf("unexpected M4A tags in mixed batch: %v", m4aTags)
+	}
+}
+
+func TestFLACRejectsID3v2AndTruncated(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	must(t, err)
+	raw, err := os.ReadFile("../../testdata/silence.flac")
+	must(t, err)
+
+	// Non-standard FLAC with legacy ID3v2 prefix must be rejected.
+	id3Path := filepath.Join(dir, "legacy-id3.flac")
+	id3Data := append([]byte("ID3\x03\x00\x00\x00\x00\x00\x00"), raw...)
+	must(t, os.WriteFile(id3Path, id3Data, 0o644))
+	files, scanErr := Scan([]string{id3Path})
+	if len(files) != 0 || !errors.Is(scanErr, ErrInvalidFLAC) {
+		t.Fatalf("expected ErrInvalidFLAC for ID3v2-prefixed FLAC, got files=%d err=%v", len(files), scanErr)
+	}
+
+	// Truncated FLAC header must be rejected cleanly.
+	truncPath := filepath.Join(dir, "truncated.flac")
+	must(t, os.WriteFile(truncPath, raw[:12], 0o644))
+	if _, err := readFLACTags(truncPath); !errors.Is(err, ErrInvalidFLAC) {
+		t.Fatalf("expected ErrInvalidFLAC for truncated FLAC, got %v", err)
+	}
+}
+
+func TestFLACPreservesAudioFramesAndSecondaryPictures(t *testing.T) {
+	b := sample(t, "multi-pic.flac")
+	p := b.Files[0].Path
+
+	// Capture original raw audio stream bytes after metadata blocks.
+	origRaw, err := os.ReadFile(p)
+	must(t, err)
+	origReader := bytes.NewReader(origRaw)
+	_, err = parseFLACHeader(origReader)
+	must(t, err)
+	origAudio, err := io.ReadAll(origReader)
+	must(t, err)
+	if len(origAudio) == 0 {
+		t.Fatal("expected non-empty FLAC audio frames")
+	}
+
+	var img1, img2, newFront bytes.Buffer
+	must(t, jpeg.Encode(&img1, image.NewRGBA(image.Rect(0, 0, 2, 2)), nil))
+	must(t, jpeg.Encode(&img2, image.NewRGBA(image.Rect(0, 0, 5, 4)), nil))
+	must(t, jpeg.Encode(&newFront, image.NewRGBA(image.Rect(0, 0, 7, 6)), nil))
+	must(t, taglib.WriteImageOptions(p, img1.Bytes(), 0, "Front Cover", "old", "image/jpeg"))
+	must(t, taglib.WriteImageOptions(p, img2.Bytes(), 1, "Back Cover", "back", "image/jpeg"))
+
+	b.Files, err = Scan([]string{p})
+	must(t, err)
+	b.Cover = newFront.Bytes()
+	b.Options.Clear = false
+	r := b.Write(t.Context(), nil)
+	must(t, r.Items[0].Err)
+
+	// Verify audio frames are byte-for-byte identical.
+	afterRaw, err := os.ReadFile(p)
+	must(t, err)
+	afterReader := bytes.NewReader(afterRaw)
+	afterHdr, err := parseFLACHeader(afterReader)
+	must(t, err)
+	afterAudio, err := io.ReadAll(afterReader)
+	must(t, err)
+	if !bytes.Equal(origAudio, afterAudio) {
+		t.Fatal("FLAC audio frames changed after metadata rewrite")
+	}
+
+	// Verify front picture replaced with real dimensions while secondary picture is preserved.
+	if len(afterHdr.pictures) != 2 {
+		t.Fatalf("expected 2 pictures preserved, got %d", len(afterHdr.pictures))
+	}
+	props, err := taglib.ReadProperties(p)
+	must(t, err)
+	if len(props.Images) != 2 || props.Images[0].Description != "" || props.Images[1].Description != "back" || props.SampleRate != 44100 {
+		t.Fatalf("unexpected taglib properties after rewrite: %+v", props)
+	}
+	gotFront, err := taglib.ReadImageOptions(p, 0)
+	must(t, err)
+	gotBack, err := taglib.ReadImageOptions(p, 1)
+	must(t, err)
+	if !bytes.Equal(gotFront, newFront.Bytes()) || !bytes.Equal(gotBack, img2.Bytes()) {
+		t.Fatal("FLAC picture replacement/preservation mismatch")
+	}
+}
+
+func TestFLACRejectsOversizedCoverBlock(t *testing.T) {
+	oversized := make([]byte, flacMaxBlockSize)
+	if _, err := encodeFLACPicture(oversized); err == nil {
+		t.Fatal("expected error for FLAC picture exceeding 24-bit block length limit")
 	}
 }

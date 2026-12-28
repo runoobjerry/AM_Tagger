@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"go.senan.xyz/taglib"
@@ -51,12 +52,92 @@ func LyricsRenderOptions(s config.LyricsSettings, formatOverride string) applemu
 	}
 }
 
-func (b Batch) tagsFor(t *applemusic.Track) map[string][]string {
+func cleanTagValue(s string) string {
+	return strings.ReplaceAll(s, "\v", " ")
+}
+
+func isValidVorbisKey(key string) bool {
+	if key == "" {
+		return false
+	}
+	for i := range len(key) {
+		c := key[i]
+		if c < 0x20 || c > 0x7D || c == '=' {
+			return false
+		}
+	}
+	return true
+}
+
+func addFLACField(tags map[string][]string, field, value string, t *applemusic.Track) bool {
+	switch field {
+	case config.FieldTrack:
+		if t.Number > 0 {
+			tags["TRACKNUMBER"] = []string{strconv.Itoa(t.Number)}
+		}
+		if t.Total > 0 {
+			tags["TRACKTOTAL"] = []string{strconv.Itoa(t.Total)}
+			tags["TOTALTRACKS"] = nil
+		}
+		return true
+	case config.FieldDisc:
+		if t.Disc > 0 {
+			tags["DISCNUMBER"] = []string{strconv.Itoa(t.Disc)}
+		}
+		if t.Discs > 0 {
+			tags["DISCTOTAL"] = []string{strconv.Itoa(t.Discs)}
+			tags["TOTALDISCS"] = nil
+		}
+		return true
+	case config.FieldUPC:
+		tags["BARCODE"] = []string{cleanTagValue(value)}
+		tags["UPC"] = nil
+		return true
+	}
+	return false
+}
+
+func addCredits(tags map[string][]string, credits map[string][]string, flac bool) {
+	for _, role := range slices.Sorted(maps.Keys(credits)) {
+		key := strings.ToUpper(strings.Join(strings.Fields(role), " "))
+		if flac {
+			if !isValidVorbisKey(key) {
+				continue
+			}
+		} else if key == "" || strings.ContainsRune(key, 0) {
+			continue
+		}
+		switch key {
+		case "LYRICS", "LYRICIST":
+			key = "LYRICIST"
+		// Avoid aliasing standard properties when the role itself is e.g. Artist.
+		case "TITLE", "ARTIST", "ALBUM", "ALBUMARTIST", "COMPOSER", "GENRE", "DATE",
+			"TRACKNUMBER", "DISCNUMBER", "TRACKTOTAL", "TOTALTRACKS", "DISCTOTAL", "TOTALDISCS",
+			"ISRC", "UPC", "BARCODE", "LABEL", "COPYRIGHT", "COVERART", "COVERARTMIME",
+			"METADATA_BLOCK_PICTURE", "PICTURE":
+			key = "CREDIT " + key
+		}
+		for _, v := range credits[role] {
+			for _, name := range names(cleanTagValue(v)) {
+				if key == "LYRICIST" && slices.Contains(tags[key], name) {
+					continue
+				}
+				tags[key] = append(tags[key], name)
+			}
+		}
+	}
+}
+
+func (b Batch) tagsFor(path string, t *applemusic.Track) map[string][]string {
 	tags := map[string][]string{}
+	flac := isFLAC(path)
 	values := Values(b.Album, t)
 	values[config.FieldLyrics] = t.Lyrics.EmbeddedText(b.Lyrics.Replace, b.Lyrics.Locale)
 	for field, value := range values {
 		if !b.Options.Fields[field] || value == "" {
+			continue
+		}
+		if flac && addFLACField(tags, field, value, t) {
 			continue
 		}
 		k := strings.ToUpper(field)
@@ -66,35 +147,16 @@ func (b Batch) tagsFor(t *applemusic.Track) map[string][]string {
 		case config.FieldAlbumArtist:
 			k = "ALBUMARTIST"
 		}
+		cleaned := cleanTagValue(value)
 		switch field {
 		case config.FieldArtist, config.FieldAlbumArtist, config.FieldComposer:
-			tags[k] = names(value)
+			tags[k] = names(cleaned)
 		default:
-			tags[k] = []string{value}
+			tags[k] = []string{cleaned}
 		}
 	}
 	if b.Options.Fields[config.FieldCredits] {
-		for _, role := range slices.Sorted(maps.Keys(t.Credits)) {
-			key := strings.ToUpper(strings.Join(strings.Fields(role), " "))
-			if strings.ContainsRune(key, 0) {
-				continue
-			}
-			switch key {
-			case "LYRICS", "LYRICIST":
-				key = "LYRICIST"
-			// Avoid aliasing standard properties when the role itself is e.g. Artist.
-			case "TITLE", "ARTIST", "ALBUM", "ALBUMARTIST", "COMPOSER", "GENRE", "DATE", "TRACKNUMBER", "DISCNUMBER", "ISRC", "UPC", "LABEL", "COPYRIGHT", "COVERART":
-				key = "CREDIT " + key
-			}
-			for _, v := range t.Credits[role] {
-				for _, name := range names(v) {
-					if key == "LYRICIST" && slices.Contains(tags[key], name) {
-						continue
-					}
-					tags[key] = append(tags[key], name)
-				}
-			}
-		}
+		addCredits(tags, t.Credits, flac)
 	}
 	return tags
 }
@@ -119,7 +181,7 @@ func writeTags(path string, tags map[string][]string, clearExisting bool, cover 
 		}
 	}
 	if len(cover) > 0 {
-		return taglib.WriteImage(path, cover)
+		return taglib.WriteImageOptions(path, cover, 0, "Front Cover", "", "")
 	}
 	return nil
 }

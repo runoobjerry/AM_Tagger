@@ -24,7 +24,11 @@ const (
 func (m *Model) pick(dir bool) {
 	opts := mygo.OpenDialogOptions{Multiple: true, Directory: dir}
 	if !dir {
-		opts.Filters = []mygo.FileFilter{{Name: "M4A", Extensions: []string{"m4a"}}}
+		opts.Filters = []mygo.FileFilter{
+			{Name: m.tr("files.filterAudio"), Extensions: []string{"m4a", "flac"}},
+			{Name: m.tr("files.filterM4A"), Extensions: []string{"m4a"}},
+			{Name: m.tr("files.filterFLAC"), Extensions: []string{"flac"}},
+		}
 	}
 	paths, err := mygo.Dialog.Open(opts)
 	if err != nil {
@@ -96,6 +100,8 @@ func defaultColumnWidth(key string) float32 {
 		return 140
 	case config.ColumnYear, config.FieldTrack, config.ColumnTrackTotal, config.FieldDisc, config.ColumnDiscTotal:
 		return 92
+	case config.ColumnFormat:
+		return 78
 	}
 	return 110
 }

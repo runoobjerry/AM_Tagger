@@ -35,7 +35,7 @@ Sections: [Screenshots](#screenshots) · [Features](#features) · [Compatibility
 
 - **Metadata & Credits**: Paste an Apple Music album link or numeric ID to scrape metadata—or click the sparkles button next to **Fetch metadata** to automatically match an album from local file tags (`ITUNESALBUMID` → `UPC` → artist & album name)—for a chosen region and metadata language, automatically merging English credit roles and downloading high-resolution artwork. No subscription is required for basic metadata.
 - **Lyrics Fetching & Export**: With a subscription token configured, supports embedding plain-text lyrics and exporting `.lrc` / `.ttml` files (including saving both formats at once), word-by-word or line-by-line timing, translation/transliteration lines, and script replacement.
-- **Visual Matching & Renaming**: Drop `.m4a` files or folders to sort, drag to reorder, and toggle track slots. Includes a live read-only preview and template-based batch renaming with placeholders.
+- **Visual Matching & Renaming**: Drop `.m4a` / `.flac` files or folders to sort, drag to reorder, and toggle track slots. Includes a live read-only preview and template-based batch renaming with placeholders.
 - **Native Cross-Platform UI**: Built as a native cross-platform desktop app with MyGo.
 
 ## Compatibility
@@ -43,7 +43,7 @@ Sections: [Screenshots](#screenshots) · [Features](#features) · [Compatibility
 | Item | Requirements / Support |
 | --- | --- |
 | Platforms | Windows x64 (`windows/amd64`), macOS 13.0+ Apple Silicon (`darwin/arm64`); `darwin/amd64` is checked statically only, and other architectures must be built from source |
-| Audio Formats | `.m4a` |
+| Audio Formats | `.m4a`, `.flac` |
 
 > The current version only supports scraping full albums.
 
@@ -60,7 +60,7 @@ Sections: [Screenshots](#screenshots) · [Features](#features) · [Compatibility
 ### Basic Usage
 
 1. **Fetch album metadata**: Paste an Apple Music album link or ID into the top input box, choose the **Region** and **Metadata language**, then click **Fetch metadata**; alternatively, import local audio files first and click the sparkles button next to **Fetch metadata** (*Match using local file metadata*) to resolve and auto-fill the album ID.
-2. **Import local files**: Drag `.m4a` files or an album folder into the file list, or use the import buttons in the top-right corner of the list.
+2. **Import local files**: Drag `.m4a` / `.flac` files or an album folder into the file list, or use the import buttons in the top-right corner of the list.
 3. **Check track pairing**: Local files are paired slot-by-slot with album tracks in list order. Click any column header to sort or drag the handle on the left to reorder. Unchecking a row only skips writing that track.
 4. **Configure options as needed**:
    - Click the icon next to the Write button to open **Write fields**, where you can toggle individual tags, **Embed lyrics**, or **Clear all existing tags before writing**.
@@ -100,7 +100,7 @@ Basic album metadata, credits, and artwork can be fetched without a subscription
 
 ### Supported Tags & Rules
 
-- **Standard fields**: `title`, `artist`, `album`, `album_artist`, `composer`, `genre`, `date`, `track` (with total), `disc` (with total), `isrc`, `upc`, `label`, `copyright`, `cover`, `lyrics`, `credits`.
+- **Standard fields**: `title`, `artist`, `album`, `album_artist`, `composer`, `genre`, `date`, `track` (with total), `disc` (with total), `isrc`, `upc`, `label`, `copyright`, `cover`, `lyrics`, `credits` (for FLAC, track/disc numbers are written as `TRACKNUMBER`/`TRACKTOTAL` and `DISCNUMBER`/`DISCTOTAL`, and barcode is written as `BARCODE`).
 - **Multi-value splitting**: `Artist`, `Album Artist`, `Composer`, and credit values are split into multiple values on `,` or `&`.
 - **Credit mapping**: `Lyrics` and `Lyricist` roles are merged into `LYRICIST`. Credit roles that collide with standard tag names are prefixed with `CREDIT ` to avoid overwriting standard fields.
 - **Sidecar files**: `Cover.jpg` is written once per output directory. Exported `.lrc` / `.ttml` files follow the final audio filename.

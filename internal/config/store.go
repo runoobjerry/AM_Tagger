@@ -95,6 +95,7 @@ const (
 	ColumnYear       = "year"
 	ColumnTrackTotal = "track_total"
 	ColumnDiscTotal  = "disc_total"
+	ColumnFormat     = "format"
 )
 
 var (
@@ -107,7 +108,7 @@ var (
 	Columns = []string{
 		ColumnFilename, FieldTitle, FieldArtist, FieldAlbum,
 		FieldAlbumArtist, FieldGenre, ColumnYear, FieldTrack,
-		ColumnTrackTotal, FieldDisc, ColumnDiscTotal,
+		ColumnTrackTotal, FieldDisc, ColumnDiscTotal, ColumnFormat,
 	}
 	Themes        = []string{ThemeSystem, ThemeLight, ThemeDark}
 	LyricsFormats = []string{LyricsFormatLRC, LyricsFormatTTML, LyricsFormatBoth}
