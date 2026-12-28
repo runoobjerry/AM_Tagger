@@ -132,7 +132,7 @@ func TestFetch(t *testing.T) {
 		}
 		step()
 		n := m.Notice.Peek()
-		if n.Key != tc.key || calls != 1 || m.Fetching.Peek() || tc.key != "toast.linkError" && n.Detail != "123 · Test · Singer" {
+		if n.Key != tc.key || calls != 1 || m.Fetching.Peek() || tc.key != "toast.linkError" && n.Detail != "Test · Singer" {
 			t.Fatal(n)
 		}
 		if _, ok := tt.Find(m.tr("toolbar.fetching")); ok {

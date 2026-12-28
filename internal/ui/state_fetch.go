@@ -136,7 +136,7 @@ func (m *Model) runFetch(wantLyrics, fillURL bool, load func(context.Context) (*
 				key = "toast.coverError"
 				kind = kit.ToastWarning
 			}
-			m.Notice.Set(&Toast{Type: kind, Key: key, Detail: strings.Join([]string{a.ID, a.Name, a.Artist}, " · ")})
+			m.Notice.Set(&Toast{Type: kind, Key: key, Detail: strings.Join([]string{a.Name, a.Artist}, " · ")})
 		})
 		if err == nil && !reused {
 			debug.FreeOSMemory()
