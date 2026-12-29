@@ -33,7 +33,7 @@
 
 ## 特性
 
-- **元数据与制作人员**：粘贴 Apple Music 专辑链接或纯数字 ID 即可刮削，也支持点击「获取元数据」旁的星标按钮，按本地文件已有标签（`ITUNESALBUMID` → `UPC` → 歌手与专辑名）自动匹配专辑；支持指定国家/地区与元数据语言，自动合并英文制作人员角色并下载高清封面，基础信息无需订阅。
+- **元数据与制作人员**：粘贴 Apple Music 专辑链接或纯数字 ID 即可刮削，也支持点击「获取元数据」旁的星标按钮，按本地文件已有标签自动匹配专辑；支持指定国家/地区与元数据语言，
 - **歌词获取与导出**：配置订阅令牌后支持内嵌纯文本歌词及导出 `.lrc` / `.ttml`（支持双格式同时保存）、逐字/逐行时间轴、翻译/音译附加行与字形替换。
 - **可视化配对与重命名**：拖入 `.m4a` / `.flac` 文件或文件夹后支持排序、拖拽调序与槽位勾选；提供实时只读预览及基于模板占位符的批量重命名。
 - **各平台原生体验**：基于 MyGo 跨平台原生开发。
@@ -42,7 +42,7 @@
 
 | 项目 | 最低要求或支持范围 |
 | --- | --- |
-| 平台 | Windows x64（`windows/amd64`）、macOS 13.0+ Apple Silicon（`darwin/arm64`）；`darwin/amd64` 仅执行静态检查，其他架构需自行编译验证 |
+| 平台 | Windows 10+（`windows/amd64`）、macOS 13.0+ （`darwin/arm64`）；`darwin/amd64` 仅执行静态检查，其他架构需自行编译验证 |
 | 音频格式 | `.m4a`、`.flac` |
 
 > 当前版本只能按整张专辑进行刮削。
@@ -55,7 +55,7 @@
 2. **Windows**（`am-tagger-X.Y.Z-windows-amd64.zip`）：将 ZIP 解压到普通可写目录，双击 `AM Tagger.exe` 启动。
 3. **macOS**（`am-tagger-X.Y.Z-darwin-arm64.dmg`）：打开 DMG，将 `AM Tagger.app` 拖入「应用程序」，再从「应用程序」启动。
 
-> Windows 发布包暂未进行代码签名，macOS 应用采用临时签名（ad hoc）且未提交 Apple 公证。如系统提示无法验证开发者，请先确认下载来源与校验值后再按系统指引允许运行。
+> 各平台发布包无签名。如系统提示无法验证开发者，请先确认下载来源与校验值后再按系统指引允许运行。
 
 ### 基本使用
 
@@ -71,7 +71,6 @@
 ### 退出、数据目录与升级
 
 - 正在写入时关闭窗口会触发取消并等待当前曲目完成，待处理曲目计入跳过。
-- 默认数据目录如下（macOS 位于 `~/Library/Application Support/AM Tagger/`，Windows 位于主程序同目录）；也可通过环境变量 `AM_TAGGER_HOME` 指定独立基准目录：
 
 | 用途 | macOS | Windows |
 | --- | --- | --- |
@@ -83,7 +82,7 @@
 
 ## 订阅与歌词说明
 
-不填写订阅令牌仍可正常获取专辑基础元数据、制作人员与封面；如需获取**歌词**（含内嵌歌词、`.lrc` 与 `.ttml` 导出）及订阅归属区数据，需配置有效的 Apple Music 订阅令牌 `media-user-token`。
+要获取**歌词**（含内嵌歌词、`.lrc` 与 `.ttml` 导出）及订阅归属区数据，需配置有效的 Apple Music 订阅令牌 `media-user-token`。
 
 1. 在浏览器登录 [Apple Music 网页版](https://music.apple.com/)。
 2. 打开浏览器开发者工具，在 Cookies 中找到 `.music.apple.com` 域下的 `media-user-token` 并复制其值：
@@ -100,10 +99,18 @@
 
 ### 支持的标签与规则
 
-- **基础字段**：`title`、`artist`、`album`、`album_artist`、`composer`、`genre`、`date`、`track`（含总数）、`disc`（含总数）、`isrc`、`upc`、`label`、`copyright`、`cover`、`lyrics`、`credits`（FLAC 中音轨/碟号按 `TRACKNUMBER`/`TRACKTOTAL`、`DISCNUMBER`/`DISCTOTAL` 拆分写入，条码写入 `BARCODE`）。
-- **多值拆分**：制作人员值按英文逗号 `,` 或 `&` 拆分为多值写入；`Artist`、`Album Artist`、`Composer` 在 FLAC 中拆分为多值写入，在 M4A 中规范化拆分后以 `", "` 拼接为单值写入。
-- **制作人员映射**：`Lyrics` 与 `Lyricist` 角色合并写入 `LYRICIST`；与标准标签属性同名的制作人员角色自动添加 `CREDIT ` 前缀，避免覆盖标准字段。
-- **外置文件**：每个输出目录写入一次 `Cover.jpg`；外置 `.lrc` / `.ttml` 歌词跟随最终音频文件名。
+| 类别 | 配置字段 | M4A | FLAC |
+| --- | --- | --- | --- |
+| 基础信息 | `title`、`artist`、`album`、`album_artist`、`composer`、`genre`、`date` | `©nam`、`©ART`、`©alb`、`aART`、`©wrt`、`©gen`、`©day` | `TITLE`、`ARTIST`、`ALBUM`、`ALBUMARTIST`、`COMPOSER`、`GENRE`、`DATE` |
+| 曲目与碟号 | `track`、`disc` | `trkn`、`disk`（含总数） | `TRACKNUMBER`/`TRACKTOTAL`、`DISCNUMBER`/`DISCTOTAL` |
+| 版权与发行 | `isrc`、`upc`、`label`、`copyright` | `ISRC`、`UPC`、`LABEL`（自定义原子）、`cprt` | `ISRC`、`BARCODE`、`LABEL`、`COPYRIGHT` |
+| Apple Music 标识 | `itunes_ids` | `plID`（专辑）、`cnID`（曲目）、`atID`（歌手） | `ITUNESALBUMID`、`ITUNESCATALOGID`、`ITUNESARTISTID` |
+| 内容分级 | `advisory` | `rtng`（`1` Explicit / `2` Clean，未评级省略） | `ITUNESADVISORY`（同左） |
+| 封面 / 歌词 / 人员 | `cover`、`lyrics`、`credits` | `covr`、`©lyr`、角色自定义原子 | `PICTURE` 块、`LYRICS`、角色键名 |
+
+- **多值与兼容**：`artist`、`album_artist`、`composer` 与制作人员默认拆分为多值写入（制作人员按 `,` 或 `&` 拆分）；开启 M4A 单值兼容时，前三项改为 `", "` 拼接。
+- **制作人员映射**：`Lyrics` / `Lyricist` 合并写入 `LYRICIST`；与标准字段重名的角色自动加 `CREDIT ` 前缀。
+- **外置文件**：每个输出目录生成一次 `Cover.jpg`；导出的 `.lrc` / `.ttml` 与最终音频文件同名。
 
 ### 重命名模板占位符
 
@@ -127,6 +134,10 @@ ISRC                : XXABC2400003
 UPC                 : 0123456789012
 LABEL               : 示例唱片
 COPYRIGHT           : ℗ 2024 Example Records
+ITUNESADVISORY      : 1
+ITUNESALBUMID       : 1234567890
+ITUNESCATALOGID     : 1234567893
+ITUNESARTISTID      : 987654321
 LYRICIST            : 示例作词
 LYRICS              : （纯文本歌词正文）
 PRODUCER            : 示例制作人
@@ -140,4 +151,4 @@ COVER               : Yes (embedded + Cover.jpg)
 
 ## 许可与免责声明
 
-本项目基于 [GNU AGPL v3](LICENSE) 开源许可发布。与 Apple / Apple Music 无官方关联，相关接口可用性与数据条款由其提供方决定。请妥善保管本地 `config.yaml` 与 `media-user-token`，切勿泄露个人凭据。
+本项目基于 [GNU AGPL v3](LICENSE) 开源许可发布。与 Apple 无官方关联，相关接口可用性与数据条款由 Apple 决定。请妥善保管本地 `config.yaml` 与 `media-user-token`，切勿泄露个人凭据。

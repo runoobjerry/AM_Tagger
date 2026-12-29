@@ -33,7 +33,7 @@ Sections: [Screenshots](#screenshots) · [Features](#features) · [Compatibility
 
 ## Features
 
-- **Metadata & Credits**: Paste an Apple Music album link or numeric ID to scrape metadata—or click the sparkles button next to **Fetch metadata** to automatically match an album from local file tags (`ITUNESALBUMID` → `UPC` → artist & album name)—for a chosen region and metadata language, automatically merging English credit roles and downloading high-resolution artwork. No subscription is required for basic metadata.
+- **Metadata & Credits**: Paste an Apple Music album link or numeric ID to scrape metadata—or click the sparkles button next to **Fetch metadata** to automatically match an album from local file tags—and choose the country/region and metadata language.
 - **Lyrics Fetching & Export**: With a subscription token configured, supports embedding plain-text lyrics and exporting `.lrc` / `.ttml` files (including saving both formats at once), word-by-word or line-by-line timing, translation/transliteration lines, and script replacement.
 - **Visual Matching & Renaming**: Drop `.m4a` / `.flac` files or folders to sort, drag to reorder, and toggle track slots. Includes a live read-only preview and template-based batch renaming with placeholders.
 - **Native Cross-Platform UI**: Built as a native cross-platform desktop app with MyGo.
@@ -42,7 +42,7 @@ Sections: [Screenshots](#screenshots) · [Features](#features) · [Compatibility
 
 | Item | Requirements / Support |
 | --- | --- |
-| Platforms | Windows x64 (`windows/amd64`), macOS 13.0+ Apple Silicon (`darwin/arm64`); `darwin/amd64` is checked statically only, and other architectures must be built from source |
+| Platforms | Windows 10+ (`windows/amd64`), macOS 13.0+ (`darwin/arm64`); `darwin/amd64` is checked statically only, and other architectures must be built from source |
 | Audio Formats | `.m4a`, `.flac` |
 
 > The current version only supports scraping full albums.
@@ -55,7 +55,7 @@ Sections: [Screenshots](#screenshots) · [Features](#features) · [Compatibility
 2. **Windows** (`am-tagger-X.Y.Z-windows-amd64.zip`): Extract the ZIP to a regular writable folder and launch `AM Tagger.exe`.
 3. **macOS** (`am-tagger-X.Y.Z-darwin-arm64.dmg`): Open the DMG, drag `AM Tagger.app` into **Applications**, and launch it from there.
 
-> Windows binaries are currently unsigned, and macOS builds are ad-hoc signed without Apple notarization. If the OS warns about an unverified developer, verify the download source and checksum before allowing it to run.
+> Release packages on all platforms are unsigned. If the OS warns about an unverified developer, verify the download source and checksum before allowing it to run.
 
 ### Basic Usage
 
@@ -71,7 +71,6 @@ Sections: [Screenshots](#screenshots) · [Features](#features) · [Compatibility
 ### Exiting, Data Directories & Upgrading
 
 - Closing the window while writing triggers cancellation and waits for the current track to finish; remaining pending tracks are counted as skipped.
-- Default data directories are listed below (`~/Library/Application Support/AM Tagger/` on macOS, alongside the executable on Windows). You can also set the `AM_TAGGER_HOME` environment variable to isolate data under a custom base directory:
 
 | Purpose | macOS | Windows |
 | --- | --- | --- |
@@ -83,7 +82,7 @@ To upgrade, quit any running instance and replace the app or executable with the
 
 ## Subscription & Lyrics
 
-Basic album metadata, credits, and artwork can be fetched without a subscription token. To fetch **lyrics** (embedded lyrics, `.lrc`, and `.ttml` exports) and subscription storefront data, you need a valid Apple Music `media-user-token`.
+To fetch **lyrics** (embedded lyrics, `.lrc`, and `.ttml` exports) and subscription storefront data, you need a valid Apple Music `media-user-token`.
 
 1. Sign in to the [Apple Music web player](https://music.apple.com/) in your browser.
 2. Open browser DevTools, locate the `media-user-token` cookie under `.music.apple.com`, and copy its value:
@@ -100,10 +99,18 @@ Basic album metadata, credits, and artwork can be fetched without a subscription
 
 ### Supported Tags & Rules
 
-- **Standard fields**: `title`, `artist`, `album`, `album_artist`, `composer`, `genre`, `date`, `track` (with total), `disc` (with total), `isrc`, `upc`, `label`, `copyright`, `cover`, `lyrics`, `credits` (for FLAC, track/disc numbers are written as `TRACKNUMBER`/`TRACKTOTAL` and `DISCNUMBER`/`DISCTOTAL`, and barcode is written as `BARCODE`).
-- **Multi-value splitting**: Credit values are split into multiple values on `,` or `&`. `Artist`, `Album Artist`, and `Composer` are written as multi-value tags in FLAC, and normalized and joined with `", "` into a single string in M4A.
-- **Credit mapping**: `Lyrics` and `Lyricist` roles are merged into `LYRICIST`. Credit roles that collide with standard tag names are prefixed with `CREDIT ` to avoid overwriting standard fields.
-- **Sidecar files**: `Cover.jpg` is written once per output directory. Exported `.lrc` / `.ttml` files follow the final audio filename.
+| Category | Field Key | M4A | FLAC |
+| --- | --- | --- | --- |
+| Basic info | `title`, `artist`, `album`, `album_artist`, `composer`, `genre`, `date` | `©nam`, `©ART`, `©alb`, `aART`, `©wrt`, `©gen`, `©day` | `TITLE`, `ARTIST`, `ALBUM`, `ALBUMARTIST`, `COMPOSER`, `GENRE`, `DATE` |
+| Track & disc | `track`, `disc` | `trkn`, `disk` (with totals) | `TRACKNUMBER`/`TRACKTOTAL`, `DISCNUMBER`/`DISCTOTAL` |
+| Release & rights | `isrc`, `upc`, `label`, `copyright` | `ISRC`, `UPC`, `LABEL` (freeform), `cprt` | `ISRC`, `BARCODE`, `LABEL`, `COPYRIGHT` |
+| Apple Music IDs | `itunes_ids` | `plID` (album), `cnID` (track), `atID` (artist) | `ITUNESALBUMID`, `ITUNESCATALOGID`, `ITUNESARTISTID` |
+| Content rating | `advisory` | `rtng` (`1` Explicit / `2` Clean; omitted if unrated) | `ITUNESADVISORY` (same) |
+| Artwork / lyrics / credits | `cover`, `lyrics`, `credits` | `covr`, `©lyr`, role freeform atoms | `PICTURE` block, `LYRICS`, role keys |
+
+- **Multi-value & compatibility**: `artist`, `album_artist`, `composer`, and credits are split into multi-value tags by default (credits split on `,` or `&`). With M4A single-value mode enabled, the first three are joined with `", "`.
+- **Credit mapping**: `Lyrics` and `Lyricist` merge into `LYRICIST`. Roles matching standard tag names are prefixed with `CREDIT `.
+- **Sidecar files**: `Cover.jpg` is written once per output directory. Exported `.lrc` / `.ttml` files share the final audio filename.
 
 ### Rename Template Placeholders
 
@@ -127,6 +134,10 @@ ISRC                : XXABC2400003
 UPC                 : 0123456789012
 LABEL               : Example Records
 COPYRIGHT           : ℗ 2024 Example Records
+ITUNESADVISORY      : 1
+ITUNESALBUMID       : 1234567890
+ITUNESCATALOGID     : 1234567893
+ITUNESARTISTID      : 987654321
 LYRICIST            : Example Lyricist
 LYRICS              : (plain-text lyrics body)
 PRODUCER            : Example Producer
@@ -140,4 +151,4 @@ COVER               : Yes (embedded + Cover.jpg)
 
 ## License & Disclaimer
 
-This project is licensed under the [GNU AGPL v3](LICENSE). It is not officially affiliated with Apple or Apple Music; API availability and terms are governed by their provider. Keep your local `config.yaml` and `media-user-token` safe and never expose personal credentials.
+This project is licensed under the [GNU AGPL v3](LICENSE). It is not officially affiliated with Apple; API availability and terms are governed by Apple. Keep your local `config.yaml` and `media-user-token` safe and never expose personal credentials.

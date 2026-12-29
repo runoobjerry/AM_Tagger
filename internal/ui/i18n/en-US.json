@@ -148,7 +148,7 @@
   "settings.invalid": "No subscription. Using basic metadata.",
   "settings.validateError": "Verification failed. Please try again.",
   "settings.about": "About",
-  "settings.stack": "Built with MyGo · Lobe UI · go-mp4, licensed under AGPL-3.0.",
+  "settings.stack": "Built with MyGo. Released under AGPL 3.0.",
 
   "toast.fetched": "Basic metadata loaded",
   "toast.fetchedWithLyrics": "Basic metadata and lyrics loaded",
