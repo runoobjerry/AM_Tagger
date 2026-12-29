@@ -58,29 +58,6 @@ type mp4Picture struct {
 	data     []byte
 }
 
-// mp4Tags models parsed iTunes ilst metadata used by AM Tagger.
-type mp4Tags struct {
-	Title          []string
-	Artist         []string
-	Album          []string
-	AlbumArtist    []string
-	Composer       []string
-	Genre          []string
-	Date           []string
-	TrackNumber    uint16
-	TrackTotal     uint16
-	DiscNumber     uint16
-	DiscTotal      uint16
-	Copyright      []string
-	Lyrics         []string
-	ItunesAdvisory uint8
-	ItunesAlbumID  uint64
-	ItunesArtistID uint64
-	CatalogID      uint64
-	Custom         map[string][]string
-	Pictures       []mp4Picture
-}
-
 type mp4RawBox struct {
 	typ     mp4.BoxType
 	payload []byte
@@ -92,81 +69,30 @@ type mp4DataAtom struct {
 	data     []byte
 }
 
-func readM4ATags(path string) (map[string][]string, error) {
-	m, err := readMP4Meta(path)
-	if err != nil {
-		return nil, err
-	}
-	return m.toTagMap(), nil
-}
-
-func readMP4Meta(path string) (*mp4Tags, error) {
+func readM4AIlst(path string) ([]byte, bool, error) {
 	f, err := os.Open(path) //nolint:gosec // G304: path is already validated by inspect()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer func() { _ = f.Close() }()
 
 	topBoxes, moovIdx, err := scanMP4TopLevel(f)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	moovRaw, err := readBoxPayload(f, topBoxes[moovIdx])
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	ilstPayload, found, err := findIlstPayload(moovRaw)
-	if err != nil {
-		return nil, err
-	}
-	if !found {
-		return &mp4Tags{}, nil
-	}
-	return parseIlst(ilstPayload)
+	return findIlstPayload(moovRaw)
 }
 
-func (m *mp4Tags) toTagMap() map[string][]string {
-	tags := map[string][]string{}
-	set := func(k string, vals []string) {
-		if len(vals) > 0 {
-			tags[k] = slices.Clone(vals)
-		}
+func readM4ATags(path string) (map[string][]string, error) {
+	ilstPayload, found, err := readM4AIlst(path)
+	if err != nil || !found {
+		return map[string][]string{}, err
 	}
-	set("TITLE", m.Title)
-	set("ARTIST", m.Artist)
-	set("ALBUM", m.Album)
-	set("ALBUMARTIST", m.AlbumArtist)
-	set("COMPOSER", m.Composer)
-	set("GENRE", m.Genre)
-	set("DATE", m.Date)
-	set("COPYRIGHT", m.Copyright)
-	set("LYRICS", m.Lyrics)
-	if m.TrackNumber > 0 || m.TrackTotal > 0 {
-		if m.TrackTotal > 0 {
-			tags["TRACKNUMBER"] = []string{fmt.Sprintf("%d/%d", m.TrackNumber, m.TrackTotal)}
-		} else {
-			tags["TRACKNUMBER"] = []string{strconv.FormatUint(uint64(m.TrackNumber), 10)}
-		}
-	}
-	if m.DiscNumber > 0 || m.DiscTotal > 0 {
-		if m.DiscTotal > 0 {
-			tags["DISCNUMBER"] = []string{fmt.Sprintf("%d/%d", m.DiscNumber, m.DiscTotal)}
-		} else {
-			tags["DISCNUMBER"] = []string{strconv.FormatUint(uint64(m.DiscNumber), 10)}
-		}
-	}
-	for k, vals := range m.Custom {
-		if len(vals) > 0 {
-			tags[k] = slices.Clone(vals)
-		}
-	}
-	if m.ItunesAlbumID > 0 {
-		id := strconv.FormatUint(m.ItunesAlbumID, 10)
-		if !slices.Contains(tags["ITUNESALBUMID"], id) {
-			tags["ITUNESALBUMID"] = append([]string{id}, tags["ITUNESALBUMID"]...)
-		}
-	}
-	return tags
+	return parseIlstTags(ilstPayload)
 }
 
 func scanMP4TopLevel(r io.ReadSeeker) ([]mp4.BoxInfo, int, error) {
@@ -261,15 +187,22 @@ func splitRawBoxes(data []byte) ([]mp4RawBox, error) {
 	return boxes, nil
 }
 
+func encodedBoxSize(payloadLen uint64) uint64 {
+	total := uint64(mp4.SmallHeaderSize) + payloadLen
+	if total > math.MaxUint32 {
+		return uint64(mp4.LargeHeaderSize) + payloadLen
+	}
+	return total
+}
+
 func encodeRawBox(typ mp4.BoxType, payload []byte) []byte {
-	total := uint64(mp4.SmallHeaderSize) + uint64(len(payload))
+	size := encodedBoxSize(uint64(len(payload)))
 	bi := &mp4.BoxInfo{
 		Type: typ,
-		Size: total,
+		Size: size,
 	}
-	if total > math.MaxUint32 {
+	if size > math.MaxUint32 {
 		bi.HeaderSize = mp4.LargeHeaderSize
-		bi.Size = uint64(mp4.LargeHeaderSize) + uint64(len(payload))
 	}
 	hdr := mp4.EncodeBoxInfo(bi)
 	out := make([]byte, 0, len(hdr)+len(payload))
@@ -357,12 +290,11 @@ func decodeUintBE(b []byte) uint64 {
 	return v
 }
 
-func parseFreeformAtom(payload []byte) (mean, name string, values []string, ok bool, err error) {
+func parseFreeformAtom(payload []byte, wantValues bool) (mean, name string, values []string, err error) {
 	children, err := splitRawBoxes(payload)
 	if err != nil {
-		return "", "", nil, false, err
+		return "", "", nil, err
 	}
-	var dataAtoms []mp4DataAtom
 	for _, c := range children {
 		switch c.typ {
 		case boxTypeMean:
@@ -374,109 +306,131 @@ func parseFreeformAtom(payload []byte) (mean, name string, values []string, ok b
 				name = string(c.payload[4:])
 			}
 		case mp4.BoxTypeData():
-			if len(c.payload) >= 8 {
-				dataAtoms = append(dataAtoms, mp4DataAtom{
-					dataType: binary.BigEndian.Uint32(c.payload[:4]),
-					dataLang: binary.BigEndian.Uint32(c.payload[4:8]),
-					data:     c.payload[8:],
-				})
+			if !wantValues || len(c.payload) < 8 {
+				continue
+			}
+			dt := binary.BigEndian.Uint32(c.payload[:4])
+			if dt == mp4DataTypeUTF8 || dt == mp4DataTypeBinary {
+				values = append(values, string(c.payload[8:]))
 			}
 		}
 	}
 	if mean == "" || name == "" {
-		return mean, name, nil, false, nil
+		return "", "", nil, nil
 	}
-	return mean, name, decodeTextData(dataAtoms), true, nil
+	return mean, name, values, nil
 }
 
-func parseIlst(ilstPayload []byte) (*mp4Tags, error) {
+func standardKeyForTextBox(typ mp4.BoxType) (string, bool) {
+	switch typ {
+	case boxTypeTitle:
+		return "TITLE", true
+	case boxTypeArtist:
+		return "ARTIST", true
+	case boxTypeAlbum:
+		return "ALBUM", true
+	case boxTypeAlbArt:
+		return "ALBUMARTIST", true
+	case boxTypeComposer:
+		return "COMPOSER", true
+	case boxTypeGenre:
+		return "GENRE", true
+	case boxTypeDate:
+		return "DATE", true
+	case boxTypeCopy:
+		return "COPYRIGHT", true
+	case boxTypeLyrics:
+		return "LYRICS", true
+	default:
+		return "", false
+	}
+}
+
+func formatPairValue(num, total uint16) string {
+	if num == 0 && total == 0 {
+		return ""
+	}
+	if total > 0 {
+		return fmt.Sprintf("%d/%d", num, total)
+	}
+	return strconv.FormatUint(uint64(num), 10)
+}
+
+func parseIlstTags(ilstPayload []byte) (map[string][]string, error) {
 	items, err := splitRawBoxes(ilstPayload)
 	if err != nil {
 		return nil, err
 	}
-	m := &mp4Tags{Custom: map[string][]string{}}
+	tags := map[string][]string{}
+	var plID uint64
 	for _, item := range items {
-		if err := applyIlstItem(m, item); err != nil {
-			return nil, err
+		if item.typ == boxTypeFreeform {
+			mean, name, vals, err := parseFreeformAtom(item.payload, true)
+			if err != nil {
+				return nil, err
+			}
+			if strings.EqualFold(mean, mp4ITunesMean) && len(vals) > 0 {
+				k := strings.ToUpper(name)
+				tags[k] = append(tags[k], vals...)
+			}
+			continue
+		}
+		if key, ok := standardKeyForTextBox(item.typ); ok {
+			atoms, err := parseDataAtoms(item.payload)
+			if err != nil {
+				return nil, err
+			}
+			if vals := decodeTextData(atoms); len(vals) > 0 {
+				tags[key] = append(tags[key], vals...)
+			}
+			continue
+		}
+		switch item.typ {
+		case boxTypeTrack, boxTypeDisc, boxTypeAdvisory, boxTypePlID, boxTypeAtID, boxTypeCnID:
+			atoms, err := parseDataAtoms(item.payload)
+			if err != nil {
+				return nil, err
+			}
+			if len(atoms) == 0 {
+				continue
+			}
+			applyIlstBinaryTag(tags, item.typ, atoms[0].data, &plID)
 		}
 	}
-	return m, nil
+	if plID > 0 {
+		id := strconv.FormatUint(plID, 10)
+		if !slices.Contains(tags["ITUNESALBUMID"], id) {
+			tags["ITUNESALBUMID"] = append([]string{id}, tags["ITUNESALBUMID"]...)
+		}
+	}
+	return tags, nil
 }
 
-func applyIlstItem(m *mp4Tags, item mp4RawBox) error {
-	if item.typ == boxTypeFreeform {
-		mean, name, vals, ok, err := parseFreeformAtom(item.payload)
-		if err != nil {
-			return err
-		}
-		if ok && strings.EqualFold(mean, mp4ITunesMean) && len(vals) > 0 {
-			k := strings.ToUpper(name)
-			m.Custom[k] = append(m.Custom[k], vals...)
-		}
-		return nil
-	}
-	atoms, err := parseDataAtoms(item.payload)
-	if err != nil {
-		return err
-	}
-	if len(atoms) == 0 {
-		return nil
-	}
-	switch item.typ {
-	case boxTypeTitle:
-		m.Title = append(m.Title, decodeTextData(atoms)...)
-	case boxTypeArtist:
-		m.Artist = append(m.Artist, decodeTextData(atoms)...)
-	case boxTypeAlbum:
-		m.Album = append(m.Album, decodeTextData(atoms)...)
-	case boxTypeAlbArt:
-		m.AlbumArtist = append(m.AlbumArtist, decodeTextData(atoms)...)
-	case boxTypeComposer:
-		m.Composer = append(m.Composer, decodeTextData(atoms)...)
-	case boxTypeGenre:
-		m.Genre = append(m.Genre, decodeTextData(atoms)...)
-	case boxTypeDate:
-		m.Date = append(m.Date, decodeTextData(atoms)...)
-	case boxTypeCopy:
-		m.Copyright = append(m.Copyright, decodeTextData(atoms)...)
-	case boxTypeLyrics:
-		m.Lyrics = append(m.Lyrics, decodeTextData(atoms)...)
-	case boxTypeTrack:
-		m.TrackNumber, m.TrackTotal = decodePairBytes(atoms[0].data)
-	case boxTypeDisc:
-		m.DiscNumber, m.DiscTotal = decodePairBytes(atoms[0].data)
-	case boxTypeCover:
-		for _, a := range atoms {
-			m.Pictures = append(m.Pictures, mp4Picture{
-				dataType: a.dataType,
-				dataLang: a.dataLang,
-				data:     slices.Clone(a.data),
-			})
-		}
-	default:
-		applyIlstIntItem(m, item.typ, atoms[0].data)
-	}
-	return nil
-}
-
-func applyIlstIntItem(m *mp4Tags, typ mp4.BoxType, data []byte) {
-	if len(data) == 0 {
-		return
-	}
+func applyIlstBinaryTag(tags map[string][]string, typ mp4.BoxType, data []byte, plID *uint64) {
 	switch typ {
+	case boxTypeTrack:
+		if v := formatPairValue(decodePairBytes(data)); v != "" {
+			tags["TRACKNUMBER"] = []string{v}
+		}
+	case boxTypeDisc:
+		if v := formatPairValue(decodePairBytes(data)); v != "" {
+			tags["DISCNUMBER"] = []string{v}
+		}
 	case boxTypeAdvisory:
-		m.ItunesAdvisory = data[len(data)-1]
+		if len(data) > 0 {
+			tags["ITUNESADVISORY"] = []string{strconv.FormatUint(uint64(data[len(data)-1]), 10)}
+		}
 	case boxTypePlID:
-		if len(data) <= 8 {
-			m.ItunesAlbumID = decodeUintBE(data)
+		if len(data) > 0 && len(data) <= 8 {
+			*plID = decodeUintBE(data)
 		}
 	case boxTypeAtID:
-		if len(data) <= 8 {
-			m.ItunesArtistID = decodeUintBE(data)
+		if len(data) > 0 && len(data) <= 8 {
+			tags["ITUNESARTISTID"] = []string{strconv.FormatUint(decodeUintBE(data), 10)}
 		}
 	case boxTypeCnID:
-		if len(data) <= 8 {
-			m.CatalogID = decodeUintBE(data)
+		if len(data) > 0 && len(data) <= 8 {
+			tags["ITUNESCATALOGID"] = []string{strconv.FormatUint(decodeUintBE(data), 10)}
 		}
 	}
 }
@@ -555,19 +509,12 @@ func encodeCoverBox(pics []mp4Picture) []byte {
 }
 
 func parsePairValue(s string) (uint16, uint16, bool) {
-	a, b, _ := strings.Cut(strings.TrimSpace(s), "/")
+	a, b, _ := strings.Cut(s, "/")
 	n1, err1 := strconv.ParseUint(strings.TrimSpace(a), 10, 16)
-	var n2 uint64
-	var err2 error
-	if strings.TrimSpace(b) != "" {
-		n2, err2 = strconv.ParseUint(strings.TrimSpace(b), 10, 16)
-	}
-	if err1 != nil && err2 != nil {
-		return 0, 0, false
-	}
 	if err1 != nil {
 		n1 = 0
 	}
+	n2, err2 := strconv.ParseUint(strings.TrimSpace(b), 10, 16)
 	if err2 != nil {
 		n2 = 0
 	}
@@ -606,7 +553,21 @@ func standardBoxForKey(key string) (mp4.BoxType, bool) {
 	}
 }
 
-func retainExistingIlst(existingIlst []byte, replacedStd map[mp4.BoxType]bool, replacedCustom map[string]bool, replaceCover bool) (kept []byte, pictures []mp4Picture, err error) {
+func retainExistingIlst(existingIlst []byte, tags map[string][]string, replaceCover bool) (kept []byte, secondaryPics []mp4Picture, err error) {
+	replacedStd := map[mp4.BoxType]bool{}
+	replacedCustom := map[string]bool{}
+	for k := range tags {
+		upper := strings.ToUpper(k)
+		if bt, ok := standardBoxForKey(upper); ok {
+			replacedStd[bt] = true
+			if bt == boxTypeGenre {
+				replacedStd[boxTypeGnre] = true
+			}
+		} else {
+			replacedCustom[upper] = true
+		}
+	}
+
 	items, err := splitRawBoxes(existingIlst)
 	if err != nil {
 		return nil, nil, err
@@ -622,50 +583,32 @@ func retainExistingIlst(existingIlst []byte, replacedStd map[mp4.BoxType]bool, r
 			if err != nil {
 				return nil, nil, err
 			}
-			for _, a := range atoms {
-				pictures = append(pictures, mp4Picture{
-					dataType: a.dataType,
-					dataLang: a.dataLang,
-					data:     slices.Clone(a.data),
-				})
+			for _, a := range atoms[min(1, len(atoms)):] {
+				secondaryPics = append(secondaryPics, mp4Picture(a))
 			}
 		case item.typ == boxTypeFreeform:
-			mean, name, _, ok, err := parseFreeformAtom(item.payload)
+			mean, name, _, err := parseFreeformAtom(item.payload, false)
 			if err != nil {
 				return nil, nil, err
 			}
-			if !ok || !strings.EqualFold(mean, mp4ITunesMean) || !replacedCustom[strings.ToUpper(name)] {
+			if !strings.EqualFold(mean, mp4ITunesMean) || !replacedCustom[strings.ToUpper(name)] {
 				kept = append(kept, encodeRawBox(item.typ, item.payload)...)
 			}
 		case !replacedStd[item.typ]:
 			kept = append(kept, encodeRawBox(item.typ, item.payload)...)
 		}
 	}
-	return kept, pictures, nil
+	return kept, secondaryPics, nil
 }
 
 func buildMP4Ilst(existingIlst []byte, tags map[string][]string, clearExisting bool, cover []byte) ([]byte, error) {
-	replacedStd := map[mp4.BoxType]bool{}
-	replacedCustom := map[string]bool{}
-	for k := range tags {
-		upper := strings.ToUpper(k)
-		if bt, ok := standardBoxForKey(upper); ok {
-			replacedStd[bt] = true
-			if bt == boxTypeGenre {
-				replacedStd[boxTypeGnre] = true
-			}
-		} else {
-			replacedCustom[upper] = true
-		}
-	}
-
 	var (
-		out      []byte
-		pictures []mp4Picture
-		err      error
+		out           []byte
+		secondaryPics []mp4Picture
+		err           error
 	)
 	if !clearExisting && len(existingIlst) > 0 {
-		out, pictures, err = retainExistingIlst(existingIlst, replacedStd, replacedCustom, len(cover) > 0)
+		out, secondaryPics, err = retainExistingIlst(existingIlst, tags, len(cover) > 0)
 		if err != nil {
 			return nil, err
 		}
@@ -680,16 +623,13 @@ func buildMP4Ilst(existingIlst []byte, tags map[string][]string, clearExisting b
 	}
 
 	if len(cover) > 0 {
-		pic := mp4Picture{
+		pics := make([]mp4Picture, 0, 1+len(secondaryPics))
+		pics = append(pics, mp4Picture{
 			dataType: detectMP4ImageType(cover),
 			data:     cover,
-		}
-		if len(pictures) > 0 {
-			pictures[0] = pic
-		} else {
-			pictures = append(pictures, pic)
-		}
-		out = append(out, encodeCoverBox(pictures)...)
+		})
+		pics = append(pics, secondaryPics...)
+		out = append(out, encodeCoverBox(pics)...)
 	}
 
 	return out, nil
@@ -697,9 +637,6 @@ func buildMP4Ilst(existingIlst []byte, tags map[string][]string, clearExisting b
 
 func appendEncodedTag(out []byte, upper string, vals []string) []byte {
 	switch upper {
-	case "TITLE", "ARTIST", "ALBUM", "ALBUMARTIST", "COMPOSER", "GENRE", "DATE", "COPYRIGHT", "LYRICS":
-		bt, _ := standardBoxForKey(upper)
-		return append(out, encodeTextBox(bt, vals)...)
 	case "TRACKNUMBER":
 		if num, total, ok := parsePairValue(vals[0]); ok {
 			return append(out, encodePairBox(boxTypeTrack, num, total, true)...)
@@ -711,6 +648,9 @@ func appendEncodedTag(out []byte, upper string, vals []string) []byte {
 		}
 		return out
 	default:
+		if bt, ok := standardBoxForKey(upper); ok {
+			return append(out, encodeTextBox(bt, vals)...)
+		}
 		return append(out, encodeFreeformBox(mp4ITunesMean, upper, vals)...)
 	}
 }
@@ -777,7 +717,7 @@ func rebuildMetaBox(existingMeta []byte, tags map[string][]string, clearExisting
 	return encodeRawBox(mp4.BoxTypeMeta(), payload), nil
 }
 
-func rebuildUdtaBox(existingUdta []byte, tags map[string][]string, clearExisting bool, cover []byte) ([]byte, error) {
+func rebuildUdtaPayload(existingUdta []byte, tags map[string][]string, clearExisting bool, cover []byte) ([]byte, error) {
 	var (
 		children []mp4RawBox
 		err      error
@@ -812,48 +752,61 @@ func rebuildUdtaBox(existingUdta []byte, tags map[string][]string, clearExisting
 		}
 		payload = append(payload, metaBox...)
 	}
-	return encodeRawBox(mp4.BoxTypeUdta(), payload), nil
+	return payload, nil
 }
 
-func rebuildMoovWithoutOffsets(moovPayload []byte, tags map[string][]string, clearExisting bool, cover []byte) ([]byte, error) {
+// rebuildMoov replaces/creates udta.meta.ilst and shifts every trak's stco/co64
+// offsets pointing at or after oldMoovEnd in a single moov assembly pass.
+func rebuildMoov(moovPayload []byte, oldMoovSize, oldMoovEnd uint64, tags map[string][]string, clearExisting bool, cover []byte) ([]byte, error) {
 	children, err := splitRawBoxes(moovPayload)
 	if err != nil {
 		return nil, err
 	}
-	var (
-		payload  []byte
-		replaced bool
-	)
-	for _, c := range children {
-		if c.typ == mp4.BoxTypeUdta() && !replaced {
-			udtaBox, err := rebuildUdtaBox(c.payload, tags, clearExisting, cover)
+	replaced := false
+	for i := range children {
+		if children[i].typ == mp4.BoxTypeUdta() {
+			udtaPayload, err := rebuildUdtaPayload(children[i].payload, tags, clearExisting, cover)
 			if err != nil {
 				return nil, err
 			}
-			payload = append(payload, udtaBox...)
+			children[i].payload = udtaPayload
 			replaced = true
-			continue
+			break
 		}
-		payload = append(payload, encodeRawBox(c.typ, c.payload)...)
 	}
 	if !replaced {
-		udtaBox, err := rebuildUdtaBox(nil, tags, clearExisting, cover)
+		udtaPayload, err := rebuildUdtaPayload(nil, tags, clearExisting, cover)
 		if err != nil {
 			return nil, err
 		}
-		payload = append(payload, udtaBox...)
+		children = append(children, mp4RawBox{typ: mp4.BoxTypeUdta(), payload: udtaPayload})
+	}
+
+	var payloadLen uint64
+	for _, c := range children {
+		payloadLen += encodedBoxSize(uint64(len(c.payload)))
+	}
+	newMoovSize := encodedBoxSize(payloadLen)
+	delta := int64(newMoovSize) - int64(oldMoovSize) //nolint:gosec // moov size is bounded by mp4MaxMoovLen
+
+	if delta != 0 {
+		for i := range children {
+			if children[i].typ != mp4.BoxTypeTrak() {
+				continue
+			}
+			rewritten, err := rewriteTrakPayload(children[i].payload, delta, oldMoovEnd)
+			if err != nil {
+				return nil, err
+			}
+			children[i].payload = rewritten
+		}
+	}
+
+	payload := make([]byte, 0, payloadLen)
+	for _, c := range children {
+		payload = append(payload, encodeRawBox(c.typ, c.payload)...)
 	}
 	return encodeRawBox(mp4.BoxTypeMoov(), payload), nil
-}
-
-// patchMoovChunkOffsets updates every trak/mdia/minf/stbl/{stco,co64} offset pointing
-// at or after oldMoovEnd. If a 32-bit stco entry would overflow uint32, it fails cleanly.
-func patchMoovChunkOffsets(moovBox []byte, oldMoovSize, oldMoovEnd uint64) ([]byte, error) {
-	delta := int64(len(moovBox)) - int64(oldMoovSize) //nolint:gosec // moov size is bounded by mp4MaxMoovLen
-	if delta == 0 {
-		return moovBox, nil
-	}
-	return rewriteMoovChunkBoxes(moovBox, delta, oldMoovEnd)
 }
 
 func shiftChunkOffset(off uint64, delta int64, oldMoovEnd uint64) (uint64, error) {
@@ -874,54 +827,54 @@ func shiftChunkOffset(off uint64, delta int64, oldMoovEnd uint64) (uint64, error
 	return off - neg, nil
 }
 
-func rewriteMoovChunkBoxes(moovBox []byte, delta int64, oldMoovEnd uint64) ([]byte, error) {
-	boxes, err := splitRawBoxes(moovBox)
-	if err != nil || len(boxes) != 1 || boxes[0].typ != mp4.BoxTypeMoov() {
-		return nil, fmt.Errorf("%w: expected single moov box", ErrInvalidMP4)
-	}
-	return rewriteBoxTree(boxes[0].typ, boxes[0].payload, 0, delta, oldMoovEnd)
+func rewriteTrakPayload(trakPayload []byte, delta int64, oldMoovEnd uint64) ([]byte, error) {
+	return rewriteTrakChildren(trakPayload, 0, delta, oldMoovEnd)
 }
 
-func isChunkPathContainer(depth int, typ mp4.BoxType) bool {
+func isTrakPathContainer(depth int, typ mp4.BoxType) bool {
 	switch depth {
 	case 0:
-		return typ == mp4.BoxTypeMoov()
-	case 1:
-		return typ == mp4.BoxTypeTrak()
-	case 2:
 		return typ == mp4.BoxTypeMdia()
-	case 3:
+	case 1:
 		return typ == mp4.BoxTypeMinf()
-	case 4:
+	case 2:
 		return typ == mp4.BoxTypeStbl()
 	default:
 		return false
 	}
 }
 
-func rewriteBoxTree(typ mp4.BoxType, payload []byte, depth int, delta int64, oldMoovEnd uint64) ([]byte, error) {
-	if isChunkPathContainer(depth, typ) {
-		children, err := splitRawBoxes(payload)
-		if err != nil {
-			return nil, err
-		}
-		var out []byte
-		for _, c := range children {
-			b, err := rewriteBoxTree(c.typ, c.payload, depth+1, delta, oldMoovEnd)
+func rewriteTrakChildren(payload []byte, depth int, delta int64, oldMoovEnd uint64) ([]byte, error) {
+	children, err := splitRawBoxes(payload)
+	if err != nil {
+		return nil, err
+	}
+	var out []byte
+	for _, c := range children {
+		switch {
+		case isTrakPathContainer(depth, c.typ):
+			sub, err := rewriteTrakChildren(c.payload, depth+1, delta, oldMoovEnd)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, encodeRawBox(c.typ, sub)...)
+		case depth == 3 && c.typ == mp4.BoxTypeStco():
+			b, err := rewriteStcoBox(c.payload, delta, oldMoovEnd)
 			if err != nil {
 				return nil, err
 			}
 			out = append(out, b...)
+		case depth == 3 && c.typ == mp4.BoxTypeCo64():
+			b, err := rewriteCo64Box(c.payload, delta, oldMoovEnd)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, b...)
+		default:
+			out = append(out, encodeRawBox(c.typ, c.payload)...)
 		}
-		return encodeRawBox(typ, out), nil
 	}
-	if depth == 5 && typ == mp4.BoxTypeStco() {
-		return rewriteStcoBox(payload, delta, oldMoovEnd)
-	}
-	if depth == 5 && typ == mp4.BoxTypeCo64() {
-		return rewriteCo64Box(payload, delta, oldMoovEnd)
-	}
-	return encodeRawBox(typ, payload), nil
+	return out, nil
 }
 
 func rewriteStcoBox(payload []byte, delta int64, oldMoovEnd uint64) ([]byte, error) {
@@ -990,11 +943,7 @@ func writeM4AAudio(root, stage *os.Root, old, name string, want os.FileInfo, tag
 		return nil, err
 	}
 
-	newMoov, err := rebuildMoovWithoutOffsets(moovPayload, tags, clearExisting, cover)
-	if err != nil {
-		return nil, err
-	}
-	newMoov, err = patchMoovChunkOffsets(newMoov, oldMoov.Size, oldMoov.Offset+oldMoov.Size)
+	newMoov, err := rebuildMoov(moovPayload, oldMoov.Size, oldMoov.Offset+oldMoov.Size, tags, clearExisting, cover)
 	if err != nil {
 		return nil, err
 	}

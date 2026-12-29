@@ -218,17 +218,15 @@ func TestRoundTrip(t *testing.T) {
 	if !slices.Equal(got["ARTIST"], tags["ARTIST"]) || !slices.Equal(got["TITLE"], tags["TITLE"]) || !slices.Equal(got["GUITAR"], []string{"J"}) || !slices.Equal(got["CREDIT ARTIST"], []string{"Z"}) {
 		t.Fatal(got)
 	}
-	meta, err := readMP4Meta(p)
-	must(t, err)
-	if len(meta.Pictures) != 1 || !bytes.Equal(meta.Pictures[0].data, b.Cover) {
+	pics := readM4APicturesForTest(t, p)
+	if len(pics) != 1 || !bytes.Equal(pics[0].data, b.Cover) {
 		t.Fatal("lost cover")
 	}
 	b.Options.Clear = true
 	run()
 	got = readTagsForTest(t, p)
-	meta, err = readMP4Meta(p)
-	must(t, err)
-	if len(meta.Pictures) > 0 || got["TITLE"] != nil || got["UPC"] != nil {
+	pics = readM4APicturesForTest(t, p)
+	if len(pics) > 0 || got["TITLE"] != nil || got["UPC"] != nil {
 		t.Fatal(got)
 	}
 }
@@ -516,9 +514,8 @@ func TestOnlyClear(t *testing.T) {
 	b.Options.Fields = map[string]bool{}
 	must(t, b.Write(t.Context(), nil).Items[0].Err)
 	tags := readTagsForTest(t, b.Files[0].Path)
-	meta, err := readMP4Meta(b.Files[0].Path)
-	must(t, err)
-	if len(tags) != 0 || len(meta.Pictures) != 0 {
+	pics := readM4APicturesForTest(t, b.Files[0].Path)
+	if len(tags) != 0 || len(pics) != 0 {
 		t.Fatal(tags)
 	}
 }

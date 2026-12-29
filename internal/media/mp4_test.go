@@ -149,6 +149,29 @@ func writeFLACFixture(t *testing.T, path string, comments map[string][]string, p
 	must(t, os.WriteFile(path, out.Bytes(), 0o644))
 }
 
+func readM4APicturesForTest(t *testing.T, path string) []mp4Picture {
+	t.Helper()
+	ilst, found, err := readM4AIlst(path)
+	must(t, err)
+	if !found {
+		return nil
+	}
+	items, err := splitRawBoxes(ilst)
+	must(t, err)
+	var pics []mp4Picture
+	for _, item := range items {
+		if item.typ != boxTypeCover {
+			continue
+		}
+		atoms, err := parseDataAtoms(item.payload)
+		must(t, err)
+		for _, a := range atoms {
+			pics = append(pics, mp4Picture(a))
+		}
+	}
+	return pics
+}
+
 func readFLACPicturesForTest(t *testing.T, path string) ([]parsedFLACPicture, uint32) {
 	t.Helper()
 	raw, err := os.ReadFile(path)
@@ -228,6 +251,22 @@ func extractMP4MdatAndOffsets(t *testing.T, path string) (mdat []byte, stcoOffse
 	return mdat, stcoOffsets, co64Offsets
 }
 
+func patchMoovPayloadForTest(t *testing.T, moovPayload []byte, delta int64, oldMoovEnd uint64) []byte {
+	t.Helper()
+	kids, err := splitRawBoxes(moovPayload)
+	must(t, err)
+	var out []byte
+	for _, k := range kids {
+		payload := k.payload
+		if k.typ == mp4.BoxTypeTrak() && delta != 0 {
+			payload, err = rewriteTrakPayload(payload, delta, oldMoovEnd)
+			must(t, err)
+		}
+		out = append(out, encodeRawBox(k.typ, payload)...)
+	}
+	return encodeRawBox(mp4.BoxTypeMoov(), out)
+}
+
 func injectRawIlstItems(t *testing.T, path string, extraItems []mp4RawBox) {
 	t.Helper()
 	f, err := os.Open(path)
@@ -275,8 +314,8 @@ func injectRawIlstItems(t *testing.T, path string, extraItems []mp4RawBox) {
 		newMoovPayload = append(newMoovPayload, encodeRawBox(mp4.BoxTypeUdta(), newUdta)...)
 	}
 
-	newMoov, err := patchMoovChunkOffsets(encodeRawBox(mp4.BoxTypeMoov(), newMoovPayload), oldMoov.Size, oldMoov.Offset+oldMoov.Size)
-	must(t, err)
+	newMoovSize := encodedBoxSize(uint64(len(newMoovPayload)))
+	newMoov := patchMoovPayloadForTest(t, newMoovPayload, int64(newMoovSize)-int64(oldMoov.Size), oldMoov.Offset+oldMoov.Size)
 
 	var out bytes.Buffer
 	for i, bi := range top {
@@ -330,13 +369,12 @@ func TestM4APreservesAudioAndUnknownAtoms(t *testing.T) {
 		t.Fatal("expected valid stco chunk offsets")
 	}
 
-	meta, err := readMP4Meta(p)
-	must(t, err)
-	if !slices.Equal(meta.Title, []string{"春"}) {
-		t.Fatalf("expected updated title, got %v", meta.Title)
+	tags := readTagsForTest(t, p)
+	if !slices.Equal(tags["TITLE"], []string{"春"}) {
+		t.Fatalf("expected updated title, got %v", tags["TITLE"])
 	}
-	if meta.ItunesAdvisory != 1 || meta.CatalogID != 1440857790 || meta.ItunesArtistID != 159260351 {
-		t.Fatalf("expected rtng/cnID/atID parsed & preserved, got rtng=%d cnID=%d atID=%d", meta.ItunesAdvisory, meta.CatalogID, meta.ItunesArtistID)
+	if !slices.Equal(tags["ITUNESADVISORY"], []string{"1"}) || !slices.Equal(tags["ITUNESCATALOGID"], []string{"1440857790"}) || !slices.Equal(tags["ITUNESARTISTID"], []string{"159260351"}) {
+		t.Fatalf("expected rtng/cnID/atID parsed & preserved, got %v", tags)
 	}
 	raw, err := os.ReadFile(p)
 	must(t, err)
@@ -371,16 +409,15 @@ func TestM4AIncrementalCoverPreservesSecondaryPictures(t *testing.T) {
 	r := b.Write(t.Context(), nil)
 	must(t, r.Items[0].Err)
 
-	meta, err := readMP4Meta(p)
-	must(t, err)
-	if len(meta.Pictures) != 2 {
-		t.Fatalf("expected 2 pictures preserved, got %d", len(meta.Pictures))
+	pics := readM4APicturesForTest(t, p)
+	if len(pics) != 2 {
+		t.Fatalf("expected 2 pictures preserved, got %d", len(pics))
 	}
-	if meta.Pictures[0].dataType != mp4DataTypeJPEG || !bytes.Equal(meta.Pictures[0].data, newFrontJPG.Bytes()) {
-		t.Fatalf("front cover not replaced at index 0: type=%d", meta.Pictures[0].dataType)
+	if pics[0].dataType != mp4DataTypeJPEG || !bytes.Equal(pics[0].data, newFrontJPG.Bytes()) {
+		t.Fatalf("front cover not replaced at index 0: type=%d", pics[0].dataType)
 	}
-	if meta.Pictures[1].dataType != mp4DataTypePNG || !bytes.Equal(meta.Pictures[1].data, backPNG.Bytes()) {
-		t.Fatalf("secondary cover not preserved at index 1: type=%d", meta.Pictures[1].dataType)
+	if pics[1].dataType != mp4DataTypePNG || !bytes.Equal(pics[1].data, backPNG.Bytes()) {
+		t.Fatalf("secondary cover not preserved at index 1: type=%d", pics[1].dataType)
 	}
 
 	// Clear mode removes all embedded covers.
@@ -392,10 +429,9 @@ func TestM4AIncrementalCoverPreservesSecondaryPictures(t *testing.T) {
 	r = b.Write(t.Context(), nil)
 	must(t, r.Items[0].Err)
 
-	meta, err = readMP4Meta(p)
-	must(t, err)
-	if len(meta.Pictures) != 0 {
-		t.Fatalf("expected all covers cleared, got %d", len(meta.Pictures))
+	pics = readM4APicturesForTest(t, p)
+	if len(pics) != 0 {
+		t.Fatalf("expected all covers cleared, got %d", len(pics))
 	}
 }
 
@@ -448,8 +484,7 @@ func buildMP4LayoutForTest(t *testing.T, origRaw []byte, stripUdta, mdatBeforeMo
 		mdatNewOffset = uint64(len(ftypRaw) + len(moovBox))
 	}
 	delta := int64(mdatNewOffset) - int64(mdatOldOffset)
-	moovBox, err = rewriteMoovChunkBoxes(moovBox, delta, 0)
-	must(t, err)
+	moovBox = patchMoovPayloadForTest(t, moovPayload, delta, 0)
 
 	var out bytes.Buffer
 	out.Write(ftypRaw)
@@ -502,10 +537,10 @@ func TestM4AContainerLayoutsBareAndNonFaststart(t *testing.T) {
 				t.Fatalf("faststart stco should shift after adding tags/cover: %v", afterStco[0])
 			}
 
-			meta, err := readMP4Meta(p)
-			must(t, err)
-			if !slices.Equal(meta.Title, []string{"春"}) || len(meta.Pictures) != 1 || !bytes.Equal(meta.Pictures[0].data, coverBuf.Bytes()) {
-				t.Fatalf("unexpected tags/cover after layout write: %+v", meta)
+			tags := readTagsForTest(t, p)
+			pics := readM4APicturesForTest(t, p)
+			if !slices.Equal(tags["TITLE"], []string{"春"}) || len(pics) != 1 || !bytes.Equal(pics[0].data, coverBuf.Bytes()) {
+				t.Fatalf("unexpected tags/cover after layout write: tags=%v pics=%d", tags, len(pics))
 			}
 		})
 	}
@@ -552,37 +587,48 @@ func TestM4A64BitPlIDAndGnreCleanup(t *testing.T) {
 
 func convertStcoToCo64ForTest(t *testing.T, moovPayload []byte) []byte {
 	t.Helper()
-	var walk func(typ mp4.BoxType, payload []byte, depth int) []byte
-	walk = func(typ mp4.BoxType, payload []byte, depth int) []byte {
-		if isChunkPathContainer(depth, typ) {
-			kids, err := splitRawBoxes(payload)
-			must(t, err)
-			var out []byte
-			for _, k := range kids {
-				out = append(out, walk(k.typ, k.payload, depth+1)...)
+	var walk func(payload []byte, depth int) []byte
+	walk = func(payload []byte, depth int) []byte {
+		kids, err := splitRawBoxes(payload)
+		must(t, err)
+		var out []byte
+		for _, k := range kids {
+			switch {
+			case isTrakPathContainer(depth, k.typ):
+				out = append(out, encodeRawBox(k.typ, walk(k.payload, depth+1))...)
+			case depth == 3 && k.typ == mp4.BoxTypeStco():
+				var stco mp4.Stco
+				_, err := mp4.Unmarshal(bytes.NewReader(k.payload), uint64(len(k.payload)), &stco, mp4.Context{})
+				must(t, err)
+				co64 := mp4.Co64{
+					FullBox:     stco.FullBox,
+					EntryCount:  stco.EntryCount,
+					ChunkOffset: make([]uint64, len(stco.ChunkOffset)),
+				}
+				for i, off := range stco.ChunkOffset {
+					co64.ChunkOffset[i] = uint64(off)
+				}
+				var buf bytes.Buffer
+				_, err = mp4.Marshal(&buf, &co64, mp4.Context{})
+				must(t, err)
+				out = append(out, encodeRawBox(mp4.BoxTypeCo64(), buf.Bytes())...)
+			default:
+				out = append(out, encodeRawBox(k.typ, k.payload)...)
 			}
-			return encodeRawBox(typ, out)
 		}
-		if depth == 5 && typ == mp4.BoxTypeStco() {
-			var stco mp4.Stco
-			_, err := mp4.Unmarshal(bytes.NewReader(payload), uint64(len(payload)), &stco, mp4.Context{})
-			must(t, err)
-			co64 := mp4.Co64{
-				FullBox:     stco.FullBox,
-				EntryCount:  stco.EntryCount,
-				ChunkOffset: make([]uint64, len(stco.ChunkOffset)),
-			}
-			for i, off := range stco.ChunkOffset {
-				co64.ChunkOffset[i] = uint64(off)
-			}
-			var buf bytes.Buffer
-			_, err = mp4.Marshal(&buf, &co64, mp4.Context{})
-			must(t, err)
-			return encodeRawBox(mp4.BoxTypeCo64(), buf.Bytes())
-		}
-		return encodeRawBox(typ, payload)
+		return out
 	}
-	return walk(mp4.BoxTypeMoov(), moovPayload, 0)
+	kids, err := splitRawBoxes(moovPayload)
+	must(t, err)
+	var out []byte
+	for _, k := range kids {
+		payload := k.payload
+		if k.typ == mp4.BoxTypeTrak() {
+			payload = walk(payload, 0)
+		}
+		out = append(out, encodeRawBox(k.typ, payload)...)
+	}
+	return encodeRawBox(mp4.BoxTypeMoov(), out)
 }
 
 func TestM4ACo64MultiTrackAndStcoOverflow(t *testing.T) {
@@ -628,8 +674,7 @@ func TestM4ACo64MultiTrackAndStcoOverflow(t *testing.T) {
 		}
 	}
 	mdatNewOffset := uint64(len(ftypRaw) + len(multiMoov))
-	multiMoov, err = rewriteMoovChunkBoxes(multiMoov, int64(mdatNewOffset)-int64(mdatOldOffset), 0)
-	must(t, err)
+	multiMoov = patchMoovPayloadForTest(t, multiPayload, int64(mdatNewOffset)-int64(mdatOldOffset), 0)
 
 	b := sample(t, "co64-multi.m4a")
 	p := b.Files[0].Path
@@ -664,12 +709,7 @@ func TestM4ACo64MultiTrackAndStcoOverflow(t *testing.T) {
 	stbl := encodeRawBox(mp4.BoxTypeStbl(), encodeRawBox(mp4.BoxTypeStco(), stcoBuf.Bytes()))
 	minf := encodeRawBox(mp4.BoxTypeMinf(), stbl)
 	mdia := encodeRawBox(mp4.BoxTypeMdia(), minf)
-	trak := encodeRawBox(mp4.BoxTypeTrak(), mdia)
-	pad := encodeRawBox(mp4.BoxTypeFree(), make([]byte, 200))
-	synthMoov := encodeRawBox(mp4.BoxTypeMoov(), append(trak, pad...))
-
-	oldSize := uint64(len(synthMoov) - 100)
-	if _, err := patchMoovChunkOffsets(synthMoov, oldSize, oldSize); !errors.Is(err, ErrInvalidMP4) {
+	if _, err := rewriteTrakPayload(mdia, 100, 100); !errors.Is(err, ErrInvalidMP4) {
 		t.Fatalf("expected ErrInvalidMP4 when stco exceeds uint32, got %v", err)
 	}
 }
