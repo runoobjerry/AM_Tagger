@@ -17,7 +17,7 @@ import (
 func mounted(t *testing.T) (*Model, *ui.Tester, func()) {
 	t.Helper()
 	queue := make(chan func())
-	m := New(config.Defaults(), filepath.Join(t.TempDir(), "config.yaml"), "0.1.0", applemusic.NewClient(""), func(fn func()) { queue <- fn })
+	m := New(config.Defaults(), filepath.Join(t.TempDir(), "config.yaml"), "1.0.0", applemusic.NewClient(""), func(fn func()) { queue <- fn })
 	tt := ui.NewTester(m.View, 1280, 800)
 	t.Cleanup(func() {
 		defer tt.Close()

@@ -4,7 +4,7 @@
   <p>A local Apple Music album metadata and lyrics tagger</p>
 
   <p>
-    <a href="https://github.com/runoobjerry/AM_Tagger/releases"><img src="https://img.shields.io/badge/Version-v0.1.0-10B981?style=flat-square&logo=github&logoColor=white" alt="Version v0.1.0" /></a>
+    <a href="https://github.com/runoobjerry/AM_Tagger/releases"><img src="https://img.shields.io/badge/Version-v1.0.0-10B981?style=flat-square&logo=github&logoColor=white" alt="Version v1.0.0" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-3B82F6?style=flat-square" alt="License AGPL-3.0" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows%20x64%20%7C%20macOS%20ARM64-64748B?style=flat-square" alt="Platform Windows x64 | macOS ARM64" />
   </p>
