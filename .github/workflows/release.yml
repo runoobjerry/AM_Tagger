@@ -110,7 +110,7 @@ jobs:
         run: |
           set -euo pipefail
           go tool mygo build -platform darwin/arm64 -sign - -skip-notarize
-          lipo -verify_arch arm64 'build/darwin-arm64/AM Tagger.app/Contents/MacOS/AM Tagger'
+          lipo 'build/darwin-arm64/AM Tagger.app/Contents/MacOS/AM Tagger' -verify_arch arm64
           dmg="build/darwin-arm64/am-tagger-$VERSION-arm64.dmg"
           hdiutil verify "$dmg"
           mkdir -p dist
