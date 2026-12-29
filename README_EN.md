@@ -10,7 +10,7 @@
   </p>
   <p>
     <img src="https://img.shields.io/badge/Go-1.27.4-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.27.4" />
-    <img src="https://img.shields.io/badge/MyGo-1.0.0--beta.14-FA243C?style=flat-square" alt="MyGo 1.0.0-beta.14" />
+    <img src="https://img.shields.io/badge/MyGo-1.0.0--beta.18-FA243C?style=flat-square" alt="MyGo 1.0.0-beta.18" />
     <img src="https://img.shields.io/badge/go--mp4-1.8.0-8B5CF6?style=flat-square" alt="go-mp4 1.8.0" />
     <img src="https://img.shields.io/badge/CGO-Disabled-475569?style=flat-square" alt="CGO Disabled" />
   </p>

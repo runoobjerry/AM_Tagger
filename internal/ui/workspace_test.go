@@ -36,6 +36,45 @@ func TestAlbumLinkSubmit(t *testing.T) {
 	}
 }
 
+func TestTemplateUndoPersistence(t *testing.T) {
+	m, tt, _ := mounted(t)
+	if err := tt.Click(m.tr("toolbar.template")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	initial := config.Defaults().Write.Template
+	for _, field := range tt.AccessAll() {
+		if field.Role == ui.RoleTextField && !field.Offscreen && field.Value == initial {
+			tt.ClickAt(field.Bounds.Center())
+			break
+		}
+	}
+	check := func(step, want string) {
+		t.Helper()
+		tt.Frame()
+		saved, err := config.Load(m.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, field := range tt.AccessAll() {
+			if field.Role == ui.RoleTextField && field.Focused {
+				if field.Value != want || saved.Write.Template != want {
+					t.Fatalf("%s: input %q, saved %q, want %q", step, field.Value, saved.Write.Template, want)
+				}
+				return
+			}
+		}
+		t.Fatalf("%s: template input not focused", step)
+	}
+	tt.Key(0, ui.KeyEnd)
+	tt.Type("X")
+	check("edit", initial+"X")
+	tt.Key(ui.Cmd, ui.KeyZ)
+	check("undo", initial)
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyZ)
+	check("redo", initial+"X")
+}
+
 func TestWorkspaceControls(t *testing.T) {
 	m, tt, step := mounted(t)
 	tracks(t, m, step)
