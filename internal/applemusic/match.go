@@ -22,44 +22,41 @@ type MatchQuery struct {
 	TrackCount int
 }
 
-// Match resolves an Apple Music album from local file metadata in strict
-// priority order (ITUNESALBUMID -> UPC -> Artist + Album via iTunes Search)
-// and returns the full album metadata via the shared fetch and cache pipeline.
+// Match tries ITUNESALBUMID, UPC, then album name with an optional artist via iTunes Search.
+// It falls back on a lookup miss and returns full metadata via the shared fetch pipeline.
 func (c *Client) Match(ctx context.Context, r Request, q MatchQuery) (*Album, error) {
 	if !region.MatchString(r.Region) {
 		return nil, ErrRegion
 	}
-	id := strings.TrimSpace(q.AlbumID)
-	upc := strings.TrimSpace(q.UPC)
+
+	if id := strings.TrimSpace(q.AlbumID); albumID.MatchString(id) {
+		a, err := c.fetchResolved(ctx, r, id, nil)
+		if !errors.Is(err, ErrAlbumNotFound) {
+			return a, err
+		}
+	}
+
+	if upc := strings.TrimSpace(q.UPC); upc != "" {
+		local, err := c.catalogByUPC(ctx, r.Region, r.Locale, upc, q.TrackCount)
+		if err == nil {
+			return c.fetchResolved(ctx, r, local.ID, &local)
+		}
+		if !errors.Is(err, ErrMatchNotFound) {
+			return nil, err
+		}
+	}
+
 	artist := strings.TrimSpace(q.Artist)
 	album := strings.TrimSpace(q.Album)
-
-	var resolvedID string
-	var preloaded *resource
-	var err error
-	switch {
-	case id != "":
-		if !albumID.MatchString(id) {
-			return nil, ErrMatchNotFound
-		}
-		resolvedID = id
-	case upc != "":
-		var local resource
-		local, err = c.catalogByUPC(ctx, r.Region, r.Locale, upc, q.TrackCount)
-		if err == nil {
-			resolvedID = local.ID
-			preloaded = &local
-		}
-	case artist != "" && album != "":
-		resolvedID, err = c.resolveBySearch(ctx, r.Region, artist, album, q.TrackCount)
-	default:
+	if album == "" {
 		return nil, ErrMatchNotFound
 	}
+	id, err := c.resolveBySearch(ctx, r.Region, artist, album, q.TrackCount)
 	if err != nil {
 		return nil, err
 	}
 
-	a, err := c.fetchResolved(ctx, r, resolvedID, preloaded)
+	a, err := c.fetchResolved(ctx, r, id, nil)
 	if errors.Is(err, ErrAlbumNotFound) {
 		return nil, ErrMatchNotFound
 	}
@@ -140,7 +137,11 @@ func (c *Client) resolveBySearch(ctx context.Context, sf, artist, album string, 
 	q.Set("entity", "album")
 	q.Set("country", sf)
 	q.Set("limit", "25")
-	q.Set("term", artist+" "+album)
+	term := album
+	if artist != "" {
+		term = artist + " " + album
+	}
+	q.Set("term", term)
 	address := c.search + "/search?" + q.Encode()
 
 	var res itunesSearchResponse
@@ -158,7 +159,7 @@ func pickSearchResult(results []searchResult, artist, album string, wantTracks i
 	wantAlbum := normalizeMatchText(album)
 	wantAlbumBase := normalizeMatchText(stripAlbumSuffix(album))
 	wantArtist := normalizeMatchText(artist)
-	if wantAlbum == "" || wantArtist == "" {
+	if wantAlbum == "" {
 		return 0, false
 	}
 	wantArtists := splitArtists(artist)
@@ -168,7 +169,7 @@ func pickSearchResult(results []searchResult, artist, album string, wantTracks i
 		if r.WrapperType != "collection" || r.CollectionID <= 0 {
 			continue
 		}
-		if !artistMatches(r.ArtistName, wantArtist, wantArtists) {
+		if artist != "" && !artistMatches(r.ArtistName, wantArtist, wantArtists) {
 			continue
 		}
 		gotAlbum := normalizeMatchText(r.CollectionName)

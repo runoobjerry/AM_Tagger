@@ -31,7 +31,7 @@ func catalogAlbumJSON(id, name, artist string) string {
 	return fmt.Sprintf(`{"data":[{"id":%q,"type":"albums","attributes":{"name":%q,"artistName":%q,"releaseDate":"2026-01-01","upc":"00602445868162"},"relationships":{"tracks":{"data":[{"id":"t1","type":"songs","attributes":{"name":"Track 1","artistName":%q,"trackNumber":1,"discNumber":1,"genreNames":["Pop"]}}]}}}]}`, id, name, artist, artist)
 }
 
-func TestMatchPriorityAndStrictExclusivity(t *testing.T) {
+func TestMatchPriorityAndFallback(t *testing.T) {
 	t.Run("priority 1 uses ITUNESALBUMID directly", func(t *testing.T) {
 		var mu sync.Mutex
 		var apiPaths []string
@@ -46,6 +46,8 @@ func TestMatchPriorityAndStrictExclusivity(t *testing.T) {
 					_, _ = w.Write([]byte(`{"data":[{"attributes":{"defaultLanguageTag":"en-US","supportedLanguageTags":["en-US"]}}]}`))
 				case "/v1/catalog/us/albums/111":
 					_, _ = w.Write([]byte(catalogAlbumJSON("111", "By ID", "Artist A")))
+				case "/v1/catalog/us/albums/112":
+					w.WriteHeader(http.StatusServiceUnavailable)
 				default:
 					http.NotFound(w, r)
 				}
@@ -56,17 +58,23 @@ func TestMatchPriorityAndStrictExclusivity(t *testing.T) {
 			},
 		)
 
-		a, err := c.Match(t.Context(), Request{Region: "us", Locale: "en-US"}, MatchQuery{
+		r := Request{Region: "us", Locale: "en-US"}
+		q := MatchQuery{
 			AlbumID: "111",
 			UPC:     "602445868162",
 			Artist:  "Artist A",
 			Album:   "By ID",
-		})
+		}
+		a, err := c.Match(t.Context(), r, q)
 		if err != nil {
 			t.Fatalf("Match failed: %v", err)
 		}
 		if a.ID != "111" || a.Name != "By ID" {
 			t.Fatalf("unexpected album: %+v", a)
+		}
+		q.AlbumID = "112"
+		if _, err := c.Match(t.Context(), r, q); !errors.Is(err, ErrServiceUnavailable) {
+			t.Fatalf("got err=%v, want ErrServiceUnavailable", err)
 		}
 		if searchCalled.Load() {
 			t.Fatal("search API should not be called when ITUNESALBUMID is present")
@@ -81,18 +89,24 @@ func TestMatchPriorityAndStrictExclusivity(t *testing.T) {
 		}
 	})
 
-	t.Run("priority 1 404 does not fall back to UPC or search", func(t *testing.T) {
-		var upcCalled, searchCalled atomic.Bool
+	t.Run("missing album ID falls back to UPC", func(t *testing.T) {
+		var idCalled, searchCalled atomic.Bool
 		c := newMatchTestClient(t,
 			func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Query().Get("filter[upc]") != "" {
-					upcCalled.Store(true)
-				}
-				if r.URL.Path == "/v1/storefronts/us" {
+				switch r.URL.Path {
+				case "/v1/catalog/us/albums/999":
+					idCalled.Store(true)
+					http.NotFound(w, r)
+				case "/v1/catalog/us/albums":
+					if !idCalled.Load() || r.URL.Query().Get("filter[upc]") == "" {
+						t.Errorf("expected filtered UPC lookup after the ID lookup, got %s", r.URL.RequestURI())
+					}
+					_, _ = w.Write([]byte(catalogAlbumJSON("202", "Album A", "Artist A")))
+				case "/v1/storefronts/us":
 					_, _ = w.Write([]byte(`{"data":[{"attributes":{"defaultLanguageTag":"en-US","supportedLanguageTags":["en-US"]}}]}`))
-					return
+				default:
+					http.NotFound(w, r)
 				}
-				http.NotFound(w, r)
 			},
 			func(w http.ResponseWriter, _ *http.Request) {
 				searchCalled.Store(true)
@@ -100,17 +114,17 @@ func TestMatchPriorityAndStrictExclusivity(t *testing.T) {
 			},
 		)
 
-		_, err := c.Match(t.Context(), Request{Region: "us", Locale: "en-US"}, MatchQuery{
+		a, err := c.Match(t.Context(), Request{Region: "us", Locale: "en-US"}, MatchQuery{
 			AlbumID: "999",
 			UPC:     "602445868162",
 			Artist:  "Artist A",
 			Album:   "Album A",
 		})
-		if !errors.Is(err, ErrMatchNotFound) {
-			t.Fatalf("got err=%v, want ErrMatchNotFound", err)
+		if err != nil {
+			t.Fatalf("Match failed: %v", err)
 		}
-		if upcCalled.Load() || searchCalled.Load() {
-			t.Fatalf("unexpected fallback: upcCalled=%v searchCalled=%v", upcCalled.Load(), searchCalled.Load())
+		if a.ID != "202" || searchCalled.Load() {
+			t.Fatalf("expected album 202 via UPC, got ID %q, search called=%v", a.ID, searchCalled.Load())
 		}
 	})
 
@@ -200,31 +214,47 @@ func TestMatchPriorityAndStrictExclusivity(t *testing.T) {
 		}
 	})
 
-	t.Run("priority 2 empty UPC data does not fall back to search", func(t *testing.T) {
-		var searchCalled atomic.Bool
+	t.Run("empty ID and UPC results fall back to artist and album search", func(t *testing.T) {
+		var idCalled, upcCalled atomic.Bool
 		c := newMatchTestClient(t,
 			func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/v1/catalog/us/albums" {
+				switch r.URL.Path {
+				case "/v1/catalog/us/albums/999":
+					idCalled.Store(true)
 					_, _ = w.Write([]byte(`{"data":[]}`))
-					return
+				case "/v1/catalog/us/albums":
+					if !idCalled.Load() || r.URL.Query().Get("filter[upc]") == "" {
+						t.Errorf("expected filtered UPC lookup after the ID lookup, got %s", r.URL.RequestURI())
+					}
+					upcCalled.Store(true)
+					_, _ = w.Write([]byte(`{"data":[]}`))
+				case "/v1/catalog/us/albums/303":
+					_, _ = w.Write([]byte(catalogAlbumJSON("303", "Album B", "Artist B")))
+				case "/v1/storefronts/us":
+					_, _ = w.Write([]byte(`{"data":[{"attributes":{"defaultLanguageTag":"en-US","supportedLanguageTags":["en-US"]}}]}`))
+				default:
+					http.NotFound(w, r)
 				}
-				http.NotFound(w, r)
 			},
-			func(_ http.ResponseWriter, _ *http.Request) {
-				searchCalled.Store(true)
+			func(w http.ResponseWriter, r *http.Request) {
+				if term := r.URL.Query().Get("term"); !upcCalled.Load() || term != "Artist B Album B" {
+					t.Errorf("expected artist and album search after the UPC lookup, got term %q", term)
+				}
+				_, _ = w.Write([]byte(`{"results":[{"wrapperType":"collection","collectionId":303,"artistName":"Artist B","collectionName":"Album B"}]}`))
 			},
 		)
 
-		_, err := c.Match(t.Context(), Request{Region: "us", Locale: "en-US"}, MatchQuery{
-			UPC:    "602445868162",
-			Artist: "Artist B",
-			Album:  "Album B",
+		a, err := c.Match(t.Context(), Request{Region: "us", Locale: "en-US"}, MatchQuery{
+			AlbumID: "999",
+			UPC:     "602445868162",
+			Artist:  "Artist B",
+			Album:   "Album B",
 		})
-		if !errors.Is(err, ErrMatchNotFound) {
-			t.Fatalf("got err=%v, want ErrMatchNotFound", err)
+		if err != nil {
+			t.Fatalf("Match failed: %v", err)
 		}
-		if searchCalled.Load() {
-			t.Fatal("search API should not be called when UPC is present")
+		if a.ID != "303" {
+			t.Fatalf("got album ID %q, want 303", a.ID)
 		}
 	})
 
@@ -255,6 +285,8 @@ func TestMatchPriorityAndStrictExclusivity(t *testing.T) {
 		)
 
 		a, err := c.Match(t.Context(), Request{Region: "jp", Locale: "en-US"}, MatchQuery{
+			AlbumID:    "invalid",
+			UPC:        "invalid",
 			Artist:     "Aimer",
 			Album:      "Midnight",
 			TrackCount: 12,
@@ -271,22 +303,45 @@ func TestMatchPriorityAndStrictExclusivity(t *testing.T) {
 		}
 	})
 
-	t.Run("priority 3 rejects unrelated results and priority 4 fails when empty", func(t *testing.T) {
+	t.Run("album-only search rejects unrelated results and requires an album name", func(t *testing.T) {
+		r := Request{Region: "us", Locale: "en-US"}
 		c := newMatchTestClient(t,
-			func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) },
-			func(w http.ResponseWriter, _ *http.Request) {
-				_, _ = w.Write([]byte(`{"resultCount":1,"results":[{"wrapperType":"collection","collectionId":401,"artistName":"Different","collectionName":"Unrelated","trackCount":8}]}`))
+			func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v1/storefronts/us":
+					_, _ = w.Write([]byte(`{"data":[{"attributes":{"defaultLanguageTag":"en-US","supportedLanguageTags":["en-US"]}}]}`))
+				case "/v1/catalog/us/albums/402":
+					_, _ = w.Write([]byte(catalogAlbumJSON("402", "Only Album", "Artist B")))
+				default:
+					http.NotFound(w, r)
+				}
+			},
+			func(w http.ResponseWriter, r *http.Request) {
+				switch term := r.URL.Query().Get("term"); term {
+				case "Artist X Album Y", "Only Album":
+					_, _ = w.Write([]byte(`{"results":[
+						{"wrapperType":"collection","collectionId":401,"artistName":"Different","collectionName":"Unrelated","trackCount":8},
+						{"wrapperType":"collection","collectionId":402,"artistName":"Artist B","collectionName":"Only Album","trackCount":8}
+					]}`))
+				default:
+					t.Errorf("unexpected search term %q", term)
+					http.NotFound(w, r)
+				}
 			},
 		)
 
-		if _, err := c.Match(t.Context(), Request{Region: "us"}, MatchQuery{Artist: "Artist X", Album: "Album Y"}); !errors.Is(err, ErrMatchNotFound) {
+		if _, err := c.Match(t.Context(), r, MatchQuery{Artist: "Artist X", Album: "Album Y"}); !errors.Is(err, ErrMatchNotFound) {
 			t.Fatalf("expected ErrMatchNotFound for unrelated search result, got %v", err)
 		}
-		if _, err := c.Match(t.Context(), Request{Region: "us"}, MatchQuery{Album: "Only Album"}); !errors.Is(err, ErrMatchNotFound) {
-			t.Fatalf("expected ErrMatchNotFound when artist missing, got %v", err)
+		a, err := c.Match(t.Context(), r, MatchQuery{Album: "Only Album", Artist: "  "})
+		if err != nil {
+			t.Fatalf("album-only search failed: %v", err)
 		}
-		if _, err := c.Match(t.Context(), Request{Region: "us"}, MatchQuery{}); !errors.Is(err, ErrMatchNotFound) {
-			t.Fatalf("expected ErrMatchNotFound for empty query, got %v", err)
+		if a.ID != "402" {
+			t.Fatalf("got album ID %q, want 402", a.ID)
+		}
+		if _, err := c.Match(t.Context(), r, MatchQuery{Artist: "Artist X", Album: "  "}); !errors.Is(err, ErrMatchNotFound) {
+			t.Fatalf("expected ErrMatchNotFound when album is missing, got %v", err)
 		}
 	})
 
