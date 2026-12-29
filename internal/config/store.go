@@ -86,6 +86,8 @@ const (
 	FieldUPC           = "upc"
 	FieldLabel         = "label"
 	FieldCopyright     = "copyright"
+	FieldAdvisory      = "advisory"
+	FieldITunesIDs     = "itunes_ids"
 	FieldCover         = "cover"
 	FieldLyrics        = "lyrics"
 	FieldCredits       = "credits"
@@ -103,7 +105,8 @@ var (
 		FieldTitle, FieldArtist, FieldAlbum, FieldAlbumArtist,
 		FieldComposer, FieldGenre, FieldDate, FieldTrack,
 		FieldDisc, FieldISRC, FieldUPC, FieldLabel,
-		FieldCopyright, FieldCover, FieldLyrics, FieldCredits,
+		FieldCopyright, FieldAdvisory, FieldITunesIDs,
+		FieldCover, FieldLyrics, FieldCredits,
 	}
 	Columns = []string{
 		ColumnFilename, FieldTitle, FieldArtist, FieldAlbum,

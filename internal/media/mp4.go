@@ -21,6 +21,7 @@ const (
 	mp4DataTypeUTF8   uint32 = 1
 	mp4DataTypeJPEG   uint32 = 13
 	mp4DataTypePNG    uint32 = 14
+	mp4DataTypeInt    uint32 = 21
 
 	mp4ITunesMean      = "com.apple.iTunes"
 	mp4MaxMoovLen      = 256 << 20 // 256 MiB safety bound for in-memory moov processing
@@ -553,6 +554,15 @@ func encodePairBox(typ mp4.BoxType, num, total uint16, eightBytes bool) []byte {
 	return encodeRawBox(typ, encodeDataAtom(mp4DataTypeBinary, 0, data))
 }
 
+func encodeUintBox(typ mp4.BoxType, v uint64, width int) []byte {
+	data := make([]byte, width)
+	for i := width - 1; i >= 0; i-- {
+		data[i] = byte(v)
+		v >>= 8
+	}
+	return encodeRawBox(typ, encodeDataAtom(mp4DataTypeInt, 0, data))
+}
+
 func encodeFreeformBox(mean, name string, values []string) []byte {
 	meanPayload := make([]byte, 4+len(mean))
 	copy(meanPayload[4:], mean)
@@ -646,6 +656,14 @@ func standardBoxForKey(key string) (mp4.BoxType, bool) {
 		return boxTypeCopy, true
 	case "LYRICS":
 		return boxTypeLyrics, true
+	case "ITUNESADVISORY":
+		return boxTypeAdvisory, true
+	case "ITUNESALBUMID":
+		return boxTypePlID, true
+	case "ITUNESCATALOGID":
+		return boxTypeCnID, true
+	case "ITUNESARTISTID":
+		return boxTypeAtID, true
 	default:
 		return mp4.BoxType{}, false
 	}
@@ -743,6 +761,26 @@ func appendEncodedTag(out []byte, upper string, vals []string) []byte {
 	case "DISCNUMBER":
 		if num, total, ok := parsePairValue(vals[0]); ok {
 			return append(out, encodePairBox(boxTypeDisc, num, total, false)...)
+		}
+		return out
+	case "ITUNESADVISORY":
+		if v, err := strconv.ParseUint(strings.TrimSpace(vals[0]), 10, 8); err == nil {
+			return append(out, encodeUintBox(boxTypeAdvisory, v, 1)...)
+		}
+		return out
+	case "ITUNESALBUMID":
+		if v, err := strconv.ParseUint(strings.TrimSpace(vals[0]), 10, 64); err == nil {
+			return append(out, encodeUintBox(boxTypePlID, v, 8)...)
+		}
+		return out
+	case "ITUNESCATALOGID", "ITUNESARTISTID":
+		if v, err := strconv.ParseUint(strings.TrimSpace(vals[0]), 10, 64); err == nil {
+			bt, _ := standardBoxForKey(upper)
+			width := 4
+			if v > math.MaxUint32 {
+				width = 8
+			}
+			return append(out, encodeUintBox(bt, v, width)...)
 		}
 		return out
 	default:
@@ -1181,6 +1219,10 @@ func mp4TagsFromUpdate(u TagUpdate) map[string][]string {
 	set("UPC", u.UPC)
 	set("LABEL", u.Label)
 	set("COPYRIGHT", u.Copyright)
+	set("ITUNESADVISORY", u.Advisory)
+	set("ITUNESALBUMID", u.ITunesAlbumID)
+	set("ITUNESCATALOGID", u.ITunesCatalogID)
+	set("ITUNESARTISTID", u.ITunesArtistID)
 	set("LYRICS", u.Lyrics)
 	for _, key := range slices.Sorted(maps.Keys(u.Credits)) {
 		if key == "" || strings.ContainsRune(key, 0) {

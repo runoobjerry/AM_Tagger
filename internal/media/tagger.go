@@ -11,6 +11,17 @@ import (
 	"am-tagger/internal/config"
 )
 
+func advisoryCode(rating string) string {
+	switch strings.ToLower(strings.TrimSpace(rating)) {
+	case "explicit":
+		return "1"
+	case "clean":
+		return "2"
+	default:
+		return ""
+	}
+}
+
 func Values(a *applemusic.Album, t *applemusic.Track) map[string]string {
 	return map[string]string{
 		config.FieldTitle:       t.Title,
@@ -26,6 +37,7 @@ func Values(a *applemusic.Album, t *applemusic.Track) map[string]string {
 		config.FieldUPC:         a.UPC,
 		config.FieldLabel:       a.Label,
 		config.FieldCopyright:   a.Copyright,
+		config.FieldAdvisory:    advisoryCode(t.ContentRating),
 	}
 }
 
@@ -69,8 +81,9 @@ func normalizeCredits(credits map[string][]string) map[string][]string {
 		// Avoid aliasing standard properties when the role itself is e.g. Artist.
 		case "TITLE", "ARTIST", "ALBUM", "ALBUMARTIST", "COMPOSER", "GENRE", "DATE",
 			"TRACKNUMBER", "DISCNUMBER", "TRACKTOTAL", "TOTALTRACKS", "DISCTOTAL", "TOTALDISCS",
-			"ISRC", "UPC", "BARCODE", "LABEL", "COPYRIGHT", "COVERART", "COVERARTMIME",
-			"METADATA_BLOCK_PICTURE", "PICTURE":
+			"ISRC", "UPC", "BARCODE", "LABEL", "COPYRIGHT",
+			"ITUNESADVISORY", "ITUNESALBUMID", "ITUNESCATALOGID", "ITUNESARTISTID",
+			"COVERART", "COVERARTMIME", "METADATA_BLOCK_PICTURE", "PICTURE":
 			key = "CREDIT " + key
 		}
 		for _, v := range credits[role] {
@@ -129,6 +142,10 @@ func (b Batch) tagUpdate(t *applemusic.Track, cover []byte) TagUpdate {
 	u.UPC = cleanIf(config.FieldUPC, b.Album.UPC)
 	u.Label = cleanIf(config.FieldLabel, b.Album.Label)
 	u.Copyright = cleanIf(config.FieldCopyright, b.Album.Copyright)
+	u.Advisory = cleanIf(config.FieldAdvisory, advisoryCode(t.ContentRating))
+	u.ITunesAlbumID = cleanIf(config.FieldITunesIDs, b.Album.ID)
+	u.ITunesCatalogID = cleanIf(config.FieldITunesIDs, t.ID)
+	u.ITunesArtistID = cleanIf(config.FieldITunesIDs, t.ArtistID)
 	u.Lyrics = cleanIf(config.FieldLyrics, t.Lyrics.EmbeddedText(b.Lyrics.Replace, b.Lyrics.Locale))
 	if enabled(config.FieldCredits) {
 		u.Credits = normalizeCredits(t.Credits)

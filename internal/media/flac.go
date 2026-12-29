@@ -84,6 +84,10 @@ func flacTagsFromUpdate(u TagUpdate) map[string][]string {
 	}
 	set("LABEL", u.Label)
 	set("COPYRIGHT", u.Copyright)
+	set("ITUNESADVISORY", u.Advisory)
+	set("ITUNESALBUMID", u.ITunesAlbumID)
+	set("ITUNESCATALOGID", u.ITunesCatalogID)
+	set("ITUNESARTISTID", u.ITunesArtistID)
 	set("LYRICS", u.Lyrics)
 	for _, key := range slices.Sorted(maps.Keys(u.Credits)) {
 		if !isValidVorbisKey(key) {

@@ -103,6 +103,7 @@ func (c *Client) catalogByUPC(ctx context.Context, sf, locale, rawUPC string, wa
 		pageQ.Set("l", locale)
 	}
 	pageQ.Set("include[songs]", "credits")
+	pageQ.Set("relate[songs]", "artists")
 	q := maps.Clone(pageQ)
 	q.Set("filter[upc]", strings.Join(candidates, ","))
 	address := c.api + "/v1/catalog/" + sf + "/albums?" + q.Encode()

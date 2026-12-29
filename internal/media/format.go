@@ -15,28 +15,32 @@ type FormatInfo struct {
 
 // TagUpdate is the format-independent set of metadata changes to apply to an audio file.
 type TagUpdate struct {
-	Title          string
-	Artists        []string
-	Album          string
-	AlbumArtists   []string
-	Composers      []string
-	Genre          string
-	Date           string
-	HasTrack       bool
-	Track          int
-	TrackTotal     int
-	HasDisc        bool
-	Disc           int
-	DiscTotal      int
-	ISRC           string
-	UPC            string
-	Label          string
-	Copyright      string
-	Lyrics         string
-	Credits        map[string][]string
-	Cover          []byte
-	Clear          bool
-	M4ASingleValue bool
+	Title           string
+	Artists         []string
+	Album           string
+	AlbumArtists    []string
+	Composers       []string
+	Genre           string
+	Date            string
+	HasTrack        bool
+	Track           int
+	TrackTotal      int
+	HasDisc         bool
+	Disc            int
+	DiscTotal       int
+	ISRC            string
+	UPC             string
+	Label           string
+	Copyright       string
+	Advisory        string
+	ITunesAlbumID   string
+	ITunesCatalogID string
+	ITunesArtistID  string
+	Lyrics          string
+	Credits         map[string][]string
+	Cover           []byte
+	Clear           bool
+	M4ASingleValue  bool
 }
 
 func (u TagUpdate) hasEdits() bool {
@@ -55,6 +59,10 @@ func (u TagUpdate) hasEdits() bool {
 		u.UPC != "" ||
 		u.Label != "" ||
 		u.Copyright != "" ||
+		u.Advisory != "" ||
+		u.ITunesAlbumID != "" ||
+		u.ITunesCatalogID != "" ||
+		u.ITunesArtistID != "" ||
 		u.Lyrics != "" ||
 		len(u.Credits) > 0
 }

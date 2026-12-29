@@ -1130,3 +1130,113 @@ func TestM4ASingleValueCompatOption(t *testing.T) {
 		t.Fatalf("expected single-value standard M4A tags with multi-value credits, got %v", tags)
 	}
 }
+
+func TestITunesIDsAndAdvisoryWriteRoundTrip(t *testing.T) {
+	for _, ext := range []string{".m4a", ".flac"} {
+		t.Run(ext, func(t *testing.T) {
+			b := sample(t, "t1"+ext, "t2"+ext, "t3"+ext)
+			b.Album.ID = "1440881047"
+			b.Album.Tracks[0].ID = "1440881162"
+			b.Album.Tracks[0].ArtistID = "368183298"
+			b.Album.Tracks[0].ContentRating = "explicit"
+
+			b.Album.Tracks[1].ID = "5000000001" // > uint32 to verify 64-bit fallback
+			b.Album.Tracks[1].ArtistID = "472949623"
+			b.Album.Tracks[1].ContentRating = "clean"
+
+			b.Album.Tracks[2].ID = "1440881362"
+			b.Album.Tracks[2].ArtistID = "368183298"
+			b.Album.Tracks[2].ContentRating = "" // unrated: must skip rtng / ITUNESADVISORY
+
+			r := b.Write(t.Context(), nil)
+			if r.Failed != 0 || r.Success != 3 {
+				t.Fatalf("write failed: %+v", r)
+			}
+
+			// Verify round-trip values for all 3 tracks.
+			t0 := readTagsForTest(t, b.Files[0].Path)
+			if !slices.Equal(t0["ITUNESALBUMID"], []string{"1440881047"}) ||
+				!slices.Equal(t0["ITUNESCATALOGID"], []string{"1440881162"}) ||
+				!slices.Equal(t0["ITUNESARTISTID"], []string{"368183298"}) ||
+				!slices.Equal(t0["ITUNESADVISORY"], []string{"1"}) {
+				t.Fatalf("track 0 tags mismatch: %v", t0)
+			}
+			t1 := readTagsForTest(t, b.Files[1].Path)
+			if !slices.Equal(t1["ITUNESCATALOGID"], []string{"5000000001"}) ||
+				!slices.Equal(t1["ITUNESARTISTID"], []string{"472949623"}) ||
+				!slices.Equal(t1["ITUNESADVISORY"], []string{"2"}) {
+				t.Fatalf("track 1 tags mismatch: %v", t1)
+			}
+			t2 := readTagsForTest(t, b.Files[2].Path)
+			if !slices.Equal(t2["ITUNESALBUMID"], []string{"1440881047"}) ||
+				!slices.Equal(t2["ITUNESCATALOGID"], []string{"1440881362"}) ||
+				!slices.Equal(t2["ITUNESARTISTID"], []string{"368183298"}) {
+				t.Fatalf("track 2 iTunes IDs mismatch: %v", t2)
+			}
+			if _, exists := t2["ITUNESADVISORY"]; exists {
+				t.Fatalf("unrated track should not write ITUNESADVISORY, got %v", t2["ITUNESADVISORY"])
+			}
+
+			// Verify Scanner reads ITUNESALBUMID back for local album matching on both M4A and FLAC.
+			scanned, err := Scan([]string{b.Files[0].Path})
+			must(t, err)
+			if scanned[0].Values[config.FieldITunesAlbumID] != "1440881047" {
+				t.Fatalf("scanned ITUNESALBUMID = %q, want 1440881047", scanned[0].Values[config.FieldITunesAlbumID])
+			}
+
+			// For M4A, verify native integer atoms (plID/cnID/atID/rtng) with dataType=21 and expected byte widths.
+			if ext == ".m4a" {
+				ilst, found, err := readM4AIlst(b.Files[0].Path)
+				must(t, err)
+				if !found {
+					t.Fatal("missing ilst")
+				}
+				items, err := splitRawBoxes(ilst)
+				must(t, err)
+				wantWidths := map[mp4.BoxType]int{
+					boxTypeAdvisory: 1,
+					boxTypePlID:     8,
+					boxTypeCnID:     4,
+					boxTypeAtID:     4,
+				}
+				seen := map[mp4.BoxType]bool{}
+				for _, item := range items {
+					wantLen, ok := wantWidths[item.typ]
+					if !ok {
+						continue
+					}
+					seen[item.typ] = true
+					atoms, err := parseDataAtoms(item.payload)
+					must(t, err)
+					if len(atoms) != 1 || atoms[0].dataType != mp4DataTypeInt || len(atoms[0].data) != wantLen {
+						t.Fatalf("atom %s: got %+v, want dataType=%d len=%d", item.typ.String(), atoms, mp4DataTypeInt, wantLen)
+					}
+				}
+				if len(seen) != len(wantWidths) {
+					t.Fatalf("missing expected native atoms, saw %v", seen)
+				}
+			}
+
+			// Verify independent FieldAdvisory and grouped FieldITunesIDs toggles preserve unchecked tags in merge mode.
+			b.Files, err = Scan([]string{b.Files[0].Path})
+			must(t, err)
+			b.Options.Fields = map[string]bool{
+				config.FieldAdvisory:  true,
+				config.FieldITunesIDs: false,
+			}
+			b.Album.ID = "999999"
+			b.Album.Tracks[0].ID = "888888"
+			b.Album.Tracks[0].ArtistID = "777777"
+			b.Album.Tracks[0].ContentRating = "clean"
+			must(t, b.Write(t.Context(), nil).Items[0].Err)
+
+			after := readTagsForTest(t, b.Files[0].Path)
+			if !slices.Equal(after["ITUNESADVISORY"], []string{"2"}) ||
+				!slices.Equal(after["ITUNESALBUMID"], []string{"1440881047"}) ||
+				!slices.Equal(after["ITUNESCATALOGID"], []string{"1440881162"}) ||
+				!slices.Equal(after["ITUNESARTISTID"], []string{"368183298"}) {
+				t.Fatalf("expected advisory updated and iTunes IDs preserved when unchecked, got %v", after)
+			}
+		})
+	}
+}

@@ -147,14 +147,43 @@ func (m *Model) preview() {
 					})
 				})
 				for _, key := range config.Fields {
-					if key == config.FieldCover || key == config.FieldLyrics || key == config.FieldCredits {
+					if key == config.FieldCover || key == config.FieldLyrics || key == config.FieldCredits || key == config.FieldITunesIDs {
 						continue
 					}
 					fieldVal := ui.NewMemo(func() string {
-						return values.Get()[key]
+						v := values.Get()[key]
+						if key == config.FieldAdvisory {
+							switch v {
+							case "1":
+								return "Explicit (1)"
+							case "2":
+								return "Clean (2)"
+							}
+						}
+						return v
 					})
 					entry(m.tr("field."+key), fieldVal.Get, key, nil)
 				}
+
+				ui.Text(m.tr("field.itunes_ids")).Style(kit.TextCaption, kit.TextStrong, kit.ToneSecondary, s.Padding(10, 0, 4, 0))
+				entry(m.tr("field.itunes_album_id"), func() string {
+					if a := m.Album.Get(); a != nil {
+						return a.ID
+					}
+					return ""
+				}, config.FieldITunesIDs, nil)
+				entry(m.tr("field.itunes_catalog_id"), func() string {
+					if tr := current.Get().Track; tr != nil {
+						return tr.ID
+					}
+					return ""
+				}, config.FieldITunesIDs, nil)
+				entry(m.tr("field.itunes_artist_id"), func() string {
+					if tr := current.Get().Track; tr != nil {
+						return tr.ArtistID
+					}
+					return ""
+				}, config.FieldITunesIDs, nil)
 
 				creditsMap := ui.NewMemoFunc(func() map[string]string {
 					slot := current.Get()

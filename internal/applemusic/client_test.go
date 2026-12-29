@@ -807,3 +807,48 @@ func TestEmptyLyricsTargetsHitsLyricsCache(t *testing.T) {
 		t.Fatalf("unexpected network calls: storefront=%d catalog=%d", storefrontCalls.Load(), catalogCalls.Load())
 	}
 }
+
+func TestFetchExtractsArtistIDAndContentRating(t *testing.T) {
+	var gotRelate atomic.Value
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/storefronts/us":
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"us","attributes":{"defaultLanguageTag":"en-US","supportedLanguageTags":["en-US"]}}]}`)
+		case "/v1/catalog/us/albums/1440881047":
+			gotRelate.Store(r.URL.Query().Get("relate[songs]"))
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"1440881047","attributes":{"name":"DAMN.","artistName":"Kendrick Lamar"},"relationships":{"artists":{"data":[{"id":"368183298","type":"artists"}]},"tracks":{"data":[{"id":"1440881162","type":"songs","attributes":{"name":"BLOOD.","artistName":"Kendrick Lamar","contentRating":"explicit","trackNumber":1,"discNumber":1},"relationships":{"artists":{"data":[{"id":"472949623","type":"artists"}]}}},{"id":"1440881357","type":"songs","attributes":{"name":"DNA.","artistName":"Kendrick Lamar","contentRating":"clean","trackNumber":2,"discNumber":1}},{"id":"1440881362","type":"songs","attributes":{"name":"YAH.","artistName":"Kendrick Lamar","trackNumber":3,"discNumber":1}}]}}}]}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	now := time.Now()
+	c := NewClient("")
+	c.api = server.URL
+	c.now = func() time.Time { return now }
+	c.token = tokenCache{"eyJ0eXAi.fake.sig", now.Add(time.Hour)}
+
+	a, err := c.Fetch(t.Context(), Request{URL: website + "/us/album/1440881047", Region: "us", Locale: "en-US"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rel, _ := gotRelate.Load().(string); rel != "artists" {
+		t.Fatalf("expected relate[songs]=artists, got %q", rel)
+	}
+	if a.ID != "1440881047" || len(a.Tracks) != 3 {
+		t.Fatalf("unexpected album: %+v", a)
+	}
+	// Track 0 uses track-level artist ID and explicit rating.
+	if a.Tracks[0].ID != "1440881162" || a.Tracks[0].ArtistID != "472949623" || a.Tracks[0].ContentRating != "explicit" {
+		t.Fatalf("track 0 mismatch: %+v", a.Tracks[0])
+	}
+	// Track 1 falls back to album-level artist ID and preserves clean rating.
+	if a.Tracks[1].ID != "1440881357" || a.Tracks[1].ArtistID != "368183298" || a.Tracks[1].ContentRating != "clean" {
+		t.Fatalf("track 1 mismatch: %+v", a.Tracks[1])
+	}
+	// Track 2 has empty rating when absent.
+	if a.Tracks[2].ContentRating != "" {
+		t.Fatalf("track 2 expected empty ContentRating, got %q", a.Tracks[2].ContentRating)
+	}
+}

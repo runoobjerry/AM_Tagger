@@ -59,13 +59,13 @@ type Album struct {
 }
 
 type Track struct {
-	ID, Title, Artist, Composer, Genre, Date, ISRC string
-	Number, Total, Disc, Discs                     int
-	Video                                          bool
-	Credits                                        map[string][]string
-	Lyrics                                         Lyrics
-	altTitle                                       string
-	lyricsHint                                     lyricsHint
+	ID, ArtistID, Title, Artist, Composer, Genre, Date, ISRC, ContentRating string
+	Number, Total, Disc, Discs                                              int
+	Video                                                                   bool
+	Credits                                                                 map[string][]string
+	Lyrics                                                                  Lyrics
+	altTitle                                                                string
+	lyricsHint                                                              lyricsHint
 }
 
 var (
@@ -302,6 +302,7 @@ func (c *Client) catalog(ctx context.Context, sf, locale, id string) (resource, 
 		q.Set("l", locale)
 	}
 	q.Set("include[songs]", "credits")
+	q.Set("relate[songs]", "artists")
 	address := c.api + "/v1/catalog/" + sf + "/albums/" + id + "?" + q.Encode()
 	return c.fetchAlbumPages(ctx, "", address, q, 0, c.apiDecode)
 }
@@ -482,6 +483,15 @@ func artists(song resource) []resource {
 	return all
 }
 
+func firstID(items []resource) string {
+	for _, item := range items {
+		if id := strings.TrimSpace(item.ID); id != "" {
+			return id
+		}
+	}
+	return ""
+}
+
 func mergeAlbum(local, en resource) *Album {
 	a := local.Attributes
 	out := &Album{
@@ -494,6 +504,7 @@ func mergeAlbum(local, en resource) *Album {
 		Copyright: a.Copyright,
 		Artwork:   a.Artwork,
 	}
+	albumArtistID := firstID(local.Relationships["artists"].Data)
 	english := map[string]resource{}
 	for _, s := range en.Relationships["tracks"].Data {
 		english[s.ID] = s
@@ -508,20 +519,26 @@ func mergeAlbum(local, en resource) *Album {
 		} else if b.HasTimeSyncedLyrics != nil && !*b.HasTimeSyncedLyrics {
 			hint = lyricsHintPlainOnly
 		}
+		artistID := firstID(s.Relationships["artists"].Data)
+		if artistID == "" {
+			artistID = albumArtistID
+		}
 		t := Track{
-			ID:         s.ID,
-			Video:      s.Type == "music-videos",
-			Title:      b.Name,
-			Artist:     b.ArtistName,
-			Composer:   b.ComposerName,
-			Genre:      firstGenre(b.GenreNames),
-			Date:       b.ReleaseDate,
-			ISRC:       b.ISRC,
-			Disc:       max(1, b.DiscNumber),
-			Number:     b.TrackNumber,
-			Credits:    map[string][]string{},
-			altTitle:   english[s.ID].Attributes.Name,
-			lyricsHint: hint,
+			ID:            s.ID,
+			ArtistID:      artistID,
+			Video:         s.Type == "music-videos",
+			Title:         b.Name,
+			Artist:        b.ArtistName,
+			Composer:      b.ComposerName,
+			Genre:         firstGenre(b.GenreNames),
+			Date:          b.ReleaseDate,
+			ISRC:          b.ISRC,
+			ContentRating: b.ContentRating,
+			Disc:          max(1, b.DiscNumber),
+			Number:        b.TrackNumber,
+			Credits:       map[string][]string{},
+			altTitle:      english[s.ID].Attributes.Name,
+			lyricsHint:    hint,
 		}
 		if !t.Video {
 			totals[t.Disc]++
