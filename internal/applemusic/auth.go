@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -27,18 +28,56 @@ const (
 )
 
 var (
-	jwt        = regexp.MustCompile(`\beyJ[\w-]+\.[\w-]+\.[\w-]+`)
-	script     = regexp.MustCompile(`(?i)<script[^>]+src=["']([^"']+\.js(?:\?[^"']*)?)["']`)
-	region     = regexp.MustCompile(`^[a-z]{2}$`)
-	ErrAuth    = errors.New("public authentication failed")
-	ErrRegion  = errors.New("invalid Apple Music region")
-	ErrRequest = errors.New("Apple Music request failed") //nolint:staticcheck // ST1005: Apple Music is a proper noun
+	jwt                   = regexp.MustCompile(`\beyJ[\w-]+\.[\w-]+\.[\w-]+`)
+	script                = regexp.MustCompile(`(?i)<script[^>]+src=["']([^"']+\.js(?:\?[^"']*)?)["']`)
+	region                = regexp.MustCompile(`^[a-z]{2}$`)
+	ErrAuth               = errors.New("public authentication failed")
+	ErrRegion             = errors.New("invalid Apple Music region")
+	ErrRequest            = errors.New("Apple Music request failed") //nolint:staticcheck // ST1005: Apple Music is a proper noun
+	ErrNetwork            = fmt.Errorf("%w: network failure", ErrRequest)
+	ErrInvalidResponse    = fmt.Errorf("%w: invalid response", ErrRequest)
+	ErrForbidden          = errors.New("access denied")
+	ErrRateLimited        = errors.New("too many requests")
+	ErrServiceUnavailable = errors.New("service unavailable")
 )
 
 type statusError int
 
 func (s statusError) Error() string { return fmt.Sprintf("%s (HTTP %d)", ErrRequest, int(s)) }
 func (s statusError) Unwrap() error { return ErrRequest }
+
+func (s statusError) Is(target error) bool {
+	return target == s.category()
+}
+
+func (s statusError) category() error {
+	switch s {
+	case http.StatusUnauthorized:
+		return ErrAuth
+	case http.StatusForbidden:
+		return ErrForbidden
+	case http.StatusTooManyRequests:
+		return ErrRateLimited
+	}
+	if s >= 500 && s < 600 {
+		return ErrServiceUnavailable
+	}
+	return ErrRequest
+}
+
+// Keep request URLs and response contents out of errors.
+func requestError(ctx context.Context, err, fallback error) error {
+	if cause := ctx.Err(); cause != nil {
+		return cause
+	}
+	if e, ok := errors.AsType[net.Error](err); ok {
+		if e.Timeout() {
+			return context.DeadlineExceeded
+		}
+		return ErrNetwork
+	}
+	return fallback
+}
 
 type Client struct {
 	http                        *http.Client
@@ -136,10 +175,7 @@ func (c *Client) do(ctx context.Context, address, bearer, user string) (*http.Re
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, ErrRequest
+		return nil, requestError(ctx, err, ErrNetwork)
 	}
 	if resp.StatusCode != http.StatusOK {
 		_ = resp.Body.Close()
@@ -156,10 +192,7 @@ func (c *Client) get(ctx context.Context, address, bearer, user string) ([]byte,
 	defer func() { _ = resp.Body.Close() }()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, ErrRequest
+		return nil, requestError(ctx, err, ErrNetwork)
 	}
 	return b, nil
 }
@@ -171,10 +204,7 @@ func (c *Client) decode(ctx context.Context, address, bearer, user string, dst a
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if err = json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(dst); err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return ErrRequest
+		return requestError(ctx, err, ErrInvalidResponse)
 	}
 	return nil
 }
@@ -236,10 +266,7 @@ func (c *Client) findJWT(ctx context.Context, address string) (string, error) {
 			return "", nil
 		}
 		if readErr != nil {
-			if ctx.Err() != nil {
-				return "", ctx.Err()
-			}
-			return "", ErrRequest
+			return "", requestError(ctx, readErr, ErrNetwork)
 		}
 	}
 }
@@ -257,6 +284,21 @@ func (c *Client) public(ctx context.Context) (string, error) {
 
 func (c *Client) refreshPublic(ctx context.Context, stale string) (string, error) {
 	return c.loadPublic(ctx, stale)
+}
+
+// Keep script status codes out of API retries and lyrics fallback.
+func scriptFailure(err, previous error) error {
+	if status, ok := errors.AsType[statusError](err); ok {
+		cause := status.category()
+		if errors.Is(cause, ErrAuth) || errors.Is(cause, ErrRequest) {
+			return previous
+		}
+		return cause
+	}
+	if errors.Is(err, ErrNetwork) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	return previous
 }
 
 func (c *Client) loadPublic(ctx context.Context, stale string) (string, error) {
@@ -278,12 +320,16 @@ func (c *Client) loadPublic(ctx context.Context, stale string) (string, error) {
 		}
 		html, err := c.get(fctx, c.web+"/us/browse", "", "")
 		if err != nil {
+			if errors.Is(err, statusError(http.StatusNotFound)) {
+				return "", fmt.Errorf("%w: %w", ErrAuth, err)
+			}
 			return "", err
 		}
 		base, err := url.Parse(c.web + "/us/browse")
 		if err != nil {
 			return "", ErrAuth
 		}
+		failure := ErrAuth
 		for _, m := range script.FindAllSubmatch(html, -1) {
 			u, err := base.Parse(string(m[1]))
 			if err != nil || u.Host != base.Host || u.Scheme != base.Scheme {
@@ -291,9 +337,10 @@ func (c *Client) loadPublic(ctx context.Context, stale string) (string, error) {
 			}
 			found, err := c.findJWT(fctx, u.String())
 			if err != nil {
-				if fctx.Err() != nil {
-					return "", fctx.Err()
+				if cause := fctx.Err(); cause != nil {
+					return "", cause
 				}
+				failure = scriptFailure(err, failure)
 				continue
 			}
 			if found != "" {
@@ -309,7 +356,7 @@ func (c *Client) loadPublic(ctx context.Context, stale string) (string, error) {
 				return next.JWT, nil
 			}
 		}
-		return "", ErrAuth
+		return "", failure
 	})
 }
 

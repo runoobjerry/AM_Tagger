@@ -3,6 +3,7 @@ package applemusic
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
@@ -69,9 +70,12 @@ type Track struct {
 }
 
 var (
-	albumID   = regexp.MustCompile(`^[0-9]+$`)
-	albumPath = regexp.MustCompile(`^/([a-z]{2})/album/(?:[^/]+/)?([0-9]+)/?$`)
-	ErrLink   = errors.New("invalid Apple Music album URL")
+	albumID          = regexp.MustCompile(`^[0-9]+$`)
+	albumPath        = regexp.MustCompile(`^/([a-z]{2})/album/(?:[^/]+/)?([0-9]+)/?$`)
+	ErrLink          = errors.New("invalid Apple Music album URL")
+	ErrAlbumNotFound = fmt.Errorf("%w: album not found in storefront", statusError(http.StatusNotFound))
+	// Preserve the 404 signal used for lyrics lookup by UPC.
+	errMissingTracks = fmt.Errorf("%w: %w", ErrInvalidResponse, statusError(http.StatusNotFound))
 )
 
 func ParseURL(link string) (string, string, error) {
@@ -106,8 +110,11 @@ func (c *Client) Fetch(ctx context.Context, r Request) (*Album, error) {
 	if r.Region == "" {
 		r.Region = sf
 	}
-	if !region.MatchString(r.Region) {
+	if r.Region == "" {
 		return nil, ErrLink
+	}
+	if !region.MatchString(r.Region) {
+		return nil, ErrRegion
 	}
 	return c.fetchResolved(ctx, r, id, nil)
 }
@@ -376,10 +383,19 @@ func (c *Client) fetchAlbumPages(ctx context.Context, user, address string, q ur
 	for page := 0; ; page++ {
 		var res collection
 		if err := decode(ctx, address, user, &res); err != nil {
+			if errors.Is(err, statusError(http.StatusNotFound)) && !errors.Is(err, ErrAuth) {
+				if page == 0 {
+					return resource{}, ErrAlbumNotFound
+				}
+				return resource{}, errMissingTracks
+			}
 			return resource{}, err
 		}
 		if len(res.Data) == 0 {
-			return resource{}, statusError(http.StatusNotFound)
+			if page == 0 && res.Data != nil {
+				return resource{}, ErrAlbumNotFound
+			}
+			return resource{}, errMissingTracks
 		}
 		if page == 0 {
 			album = pickAlbum(res.Data, wantTracks)
@@ -393,14 +409,14 @@ func (c *Client) fetchAlbumPages(ctx context.Context, user, address string, q ur
 		}
 		next, err := url.Parse(tracks.Next)
 		if err != nil || !strings.HasPrefix(next.Path, "/v1/catalog/") || page >= 99 {
-			return resource{}, ErrRequest
+			return resource{}, ErrInvalidResponse
 		}
 		params := next.Query()
 		maps.Copy(params, q)
 		address = c.api + next.EscapedPath() + "?" + params.Encode()
 	}
 	if len(tracks.Data) == 0 {
-		return resource{}, statusError(http.StatusNotFound)
+		return resource{}, errMissingTracks
 	}
 	if album.Relationships == nil {
 		album.Relationships = map[string]collection{}

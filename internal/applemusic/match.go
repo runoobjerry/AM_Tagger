@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
@@ -61,7 +60,7 @@ func (c *Client) Match(ctx context.Context, r Request, q MatchQuery) (*Album, er
 	}
 
 	a, err := c.fetchResolved(ctx, r, resolvedID, preloaded)
-	if errors.Is(err, statusError(http.StatusNotFound)) {
+	if errors.Is(err, ErrAlbumNotFound) {
 		return nil, ErrMatchNotFound
 	}
 	return a, err
@@ -110,7 +109,7 @@ func (c *Client) catalogByUPC(ctx context.Context, sf, locale, rawUPC string, wa
 
 	picked, err := c.fetchAlbumPages(ctx, "", address, pageQ, wantTracks, c.apiDecode)
 	if err != nil {
-		if errors.Is(err, statusError(http.StatusNotFound)) {
+		if errors.Is(err, ErrAlbumNotFound) {
 			return resource{}, ErrMatchNotFound
 		}
 		return resource{}, err

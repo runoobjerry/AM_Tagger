@@ -67,6 +67,35 @@ func (m *Model) MatchLocal() {
 	})
 }
 
+func fetchErrorToast(err error) *Toast {
+	switch {
+	case errors.Is(err, applemusic.ErrLink):
+		return &Toast{Type: kit.ToastWarning, Key: "toast.linkError"}
+	case errors.Is(err, applemusic.ErrRegion):
+		return &Toast{Type: kit.ToastWarning, Key: "toast.regionError"}
+	case errors.Is(err, applemusic.ErrMatchNotFound):
+		return &Toast{Type: kit.ToastWarning, Key: "toast.matchError"}
+	case errors.Is(err, applemusic.ErrAlbumNotFound):
+		return &Toast{Type: kit.ToastWarning, Key: "toast.albumNotFoundError"}
+	case errors.Is(err, applemusic.ErrNetwork):
+		return &Toast{Type: kit.ToastError, Key: "toast.networkError"}
+	case errors.Is(err, context.DeadlineExceeded):
+		return &Toast{Type: kit.ToastError, Key: "toast.timeoutError"}
+	case errors.Is(err, applemusic.ErrAuth):
+		return &Toast{Type: kit.ToastError, Key: "toast.authError"}
+	case errors.Is(err, applemusic.ErrForbidden):
+		return &Toast{Type: kit.ToastError, Key: "toast.forbiddenError"}
+	case errors.Is(err, applemusic.ErrRateLimited):
+		return &Toast{Type: kit.ToastWarning, Key: "toast.rateLimitError"}
+	case errors.Is(err, applemusic.ErrServiceUnavailable):
+		return &Toast{Type: kit.ToastError, Key: "toast.serviceError"}
+	case errors.Is(err, applemusic.ErrInvalidResponse):
+		return &Toast{Type: kit.ToastError, Key: "toast.responseError"}
+	default:
+		return &Toast{Type: kit.ToastError, Key: "toast.requestError"}
+	}
+}
+
 func (m *Model) runFetch(wantLyrics, fillURL bool, load func(context.Context) (*applemusic.Album, error)) {
 	var prevID, prevArt string
 	var thumbnail *ui.Bitmap
@@ -98,19 +127,7 @@ func (m *Model) runFetch(wantLyrics, fillURL bool, load func(context.Context) (*
 		m.update(func() {
 			m.Fetching.Set(false)
 			if err != nil {
-				key := "toast.requestError"
-				kind := kit.ToastError
-				switch {
-				case errors.Is(err, applemusic.ErrLink):
-					key = "toast.linkError"
-					kind = kit.ToastWarning
-				case errors.Is(err, applemusic.ErrAuth):
-					key = "toast.authError"
-				case errors.Is(err, applemusic.ErrMatchNotFound):
-					key = "toast.matchError"
-					kind = kit.ToastWarning
-				}
-				m.Notice.Set(&Toast{Type: kind, Key: key})
+				m.Notice.Set(fetchErrorToast(err))
 				return
 			}
 			if fillURL && a.ID != "" {
