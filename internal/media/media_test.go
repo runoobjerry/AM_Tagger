@@ -190,7 +190,7 @@ func TestRoundTrip(t *testing.T) {
 	}
 	run()
 	tags := readTagsForTest(t, p)
-	for k, v := range map[string]string{"TITLE": "春", "ARTIST": "A, B", "COMPOSER": "C, D", "ALBUM": "专辑", "ALBUMARTIST": "A, B", "TRACKNUMBER": "1/1", "DISCNUMBER": "1/1", "DATE": "2026-03-01", "GENRE": "Pop", "UPC": "123", "ISRC": "XX", "LABEL": "studio", "COPYRIGHT": "2026", "GUITAR": "Jim|Ada", "LYRICS": "歌", "LYRICIST": "L1"} {
+	for k, v := range map[string]string{"TITLE": "春", "ARTIST": "A|B", "COMPOSER": "C|D", "ALBUM": "专辑", "ALBUMARTIST": "A|B", "TRACKNUMBER": "1/1", "DISCNUMBER": "1/1", "DATE": "2026-03-01", "GENRE": "Pop", "UPC": "123", "ISRC": "XX", "LABEL": "studio", "COPYRIGHT": "2026", "GUITAR": "Jim|Ada", "LYRICS": "歌", "LYRICIST": "L1"} {
 		if strings.Join(tags[k], "|") != v {
 			t.Errorf("%s: %v", k, tags)
 		}

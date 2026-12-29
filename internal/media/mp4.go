@@ -1154,17 +1154,21 @@ func mp4TagsFromUpdate(u TagUpdate) map[string][]string {
 			tags[key] = []string{val}
 		}
 	}
+	setMulti := func(key string, vals []string) {
+		if len(vals) == 0 {
+			return
+		}
+		if u.M4ASingleValue {
+			tags[key] = []string{strings.Join(vals, ", ")}
+			return
+		}
+		tags[key] = vals
+	}
 	set("TITLE", u.Title)
-	if len(u.Artists) > 0 {
-		tags["ARTIST"] = []string{strings.Join(u.Artists, ", ")}
-	}
+	setMulti("ARTIST", u.Artists)
 	set("ALBUM", u.Album)
-	if len(u.AlbumArtists) > 0 {
-		tags["ALBUMARTIST"] = []string{strings.Join(u.AlbumArtists, ", ")}
-	}
-	if len(u.Composers) > 0 {
-		tags["COMPOSER"] = []string{strings.Join(u.Composers, ", ")}
-	}
+	setMulti("ALBUMARTIST", u.AlbumArtists)
+	setMulti("COMPOSER", u.Composers)
 	set("GENRE", u.Genre)
 	set("DATE", u.Date)
 	if u.HasTrack {

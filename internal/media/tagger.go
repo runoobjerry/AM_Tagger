@@ -90,8 +90,9 @@ func normalizeCredits(credits map[string][]string) map[string][]string {
 
 func (b Batch) tagUpdate(t *applemusic.Track, cover []byte) TagUpdate {
 	u := TagUpdate{
-		Cover: cover,
-		Clear: b.Options.Clear,
+		Cover:          cover,
+		Clear:          b.Options.Clear,
+		M4ASingleValue: b.Options.M4ASingleValue,
 	}
 	enabled := func(field string) bool { return b.Options.Fields[field] }
 	cleanIf := func(field, value string) string {

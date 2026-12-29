@@ -1094,10 +1094,39 @@ func TestReadM4ATagsSkipsTrakAndCover(t *testing.T) {
 	tags, err := readM4ATagsFrom(cr)
 	must(t, err)
 
-	if !slices.Equal(tags["TITLE"], []string{"春"}) || !slices.Equal(tags["ARTIST"], []string{"A, B"}) {
+	if !slices.Equal(tags["TITLE"], []string{"春"}) || !slices.Equal(tags["ARTIST"], []string{"A", "B"}) {
 		t.Fatalf("unexpected streamed M4A tags: %v", tags)
 	}
 	if cr.bytesRead >= 16<<10 {
 		t.Fatalf("expected streaming readM4ATagsFrom to skip trak and 256 KiB covr, but read %d bytes", cr.bytesRead)
+	}
+}
+
+func TestM4ASingleValueCompatOption(t *testing.T) {
+	b := sample(t, "single-compat.m4a")
+	p := b.Files[0].Path
+
+	// Default writes multi-value data atoms for ARTIST/ALBUMARTIST/COMPOSER, matching FLAC.
+	must(t, b.Write(t.Context(), nil).Items[0].Err)
+	tags := readTagsForTest(t, p)
+	if !slices.Equal(tags["ARTIST"], []string{"A", "B"}) ||
+		!slices.Equal(tags["ALBUMARTIST"], []string{"A", "B"}) ||
+		!slices.Equal(tags["COMPOSER"], []string{"C", "D"}) ||
+		!slices.Equal(tags["GUITAR"], []string{"Jim", "Ada"}) {
+		t.Fatalf("expected default multi-value M4A tags, got %v", tags)
+	}
+
+	// Enabling M4ASingleValue joins standard multi-person atoms with ", " while keeping Credits multi-value.
+	var err error
+	b.Files, err = Scan([]string{p})
+	must(t, err)
+	b.Options.M4ASingleValue = true
+	must(t, b.Write(t.Context(), nil).Items[0].Err)
+	tags = readTagsForTest(t, p)
+	if !slices.Equal(tags["ARTIST"], []string{"A, B"}) ||
+		!slices.Equal(tags["ALBUMARTIST"], []string{"A, B"}) ||
+		!slices.Equal(tags["COMPOSER"], []string{"C, D"}) ||
+		!slices.Equal(tags["GUITAR"], []string{"Jim", "Ada"}) {
+		t.Fatalf("expected single-value standard M4A tags with multi-value credits, got %v", tags)
 	}
 }

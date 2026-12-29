@@ -27,8 +27,11 @@ func (m *Model) modals() {
 			Body:    m.settings,
 		},
 		kit.ModalSpec{
-			Kind: dialogFields,
-			Body: m.fieldsModal,
+			Kind:    dialogFields,
+			Width:   640,
+			Padding: 20,
+			Gap:     24,
+			Body:    m.fieldsModal,
 		},
 		kit.ModalSpec{
 			Kind: dialogTemplate,
@@ -58,31 +61,46 @@ func (m *Model) modals() {
 }
 
 func (m *Model) fieldsModal(closeDialog func()) {
-	kit.ModalHeader(lucide.Tags(), m.tr("fields.title"), m.tr("common.close"), closeDialog, func() {
-		for _, option := range []string{"all", "none"} {
-			kit.SecondaryButton(m.tr("common."+option), func() {
-				for _, v := range m.Fields {
-					v.Set(option == "all")
-				}
-				m.save()
-			})
-		}
-	})
-	for row := range slices.Chunk(config.Fields, 2) {
-		ui.Row().Style(kit.Row, s.Width(s.Fill)).Children(func() {
-			for _, k := range row {
-				label := m.tr("field." + k)
-				if k == config.FieldTrack || k == config.FieldDisc {
-					label += " / " + m.tr("field."+k+"_total")
-				}
-				kit.Checkbox(m.Fields[k], label).Style(kit.Grow, s.Basis(0)).OnChange(m.save)
+	kit.ModalHeader(lucide.Tags(), m.tr("fields.title"), m.tr("common.close"), closeDialog, nil)
+	ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(520), s.Gap(24)).Children(func() {
+		kit.FormSectionActions(lucide.Tags(), m.tr("fields.fieldsSection"), func() {
+			for _, option := range []string{"all", "none"} {
+				kit.SecondaryButton(m.tr("common."+option), func() {
+					for _, v := range m.Fields {
+						v.Set(option == "all")
+					}
+					m.save()
+				})
 			}
+		}, func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+				for row := range slices.Chunk(config.Fields, 3) {
+					ui.Row().Style(kit.Row, s.Width(s.Fill)).Children(func() {
+						for _, k := range row {
+							label := m.tr("field." + k)
+							if k == config.FieldTrack || k == config.FieldDisc {
+								label += " / " + m.tr("field."+k+"_total")
+							}
+							kit.Checkbox(m.Fields[k], label).Style(kit.Grow, s.Basis(0)).OnChange(m.save)
+						}
+						for range 3 - len(row) {
+							ui.Box().Style(kit.Grow, s.Basis(0))
+						}
+					})
+				}
+			})
 		})
-	}
-	ui.Divider().Style(s.Background(kit.BorderSubtle))
-	ui.Row().Style(kit.Row, s.Width(s.Fill), s.Padding(10), s.Radius(kit.Radius), s.Background(kit.FillTertiary), s.When(m.Clear, s.Background(kit.Tint))).Children(func() {
-		kit.Checkbox(m.Clear, m.tr("fields.clear")).OnChange(m.save)
-		ui.Show(m.Clear, func() { ui.Icon(lucide.TriangleAlert()).Style(s.Size(16), kit.ToneDanger) })
+		kit.FormSection(lucide.SlidersHorizontal(), m.tr("fields.optionsSection"), func() {
+			kit.FormRow(m.tr("fields.m4aSingleValue"), m.tr("fields.m4aSingleValueDesc"), func() {
+				kit.Switch(m.M4ASingleValue, m.tr("fields.m4aSingleValue")).OnChange(m.save)
+			})
+			kit.FormRow(m.tr("fields.clear"), m.tr("fields.clearDesc"), func() {
+				ui.Row().Style(kit.Row, s.Gap(8)).Children(func() {
+					ui.Show(m.Clear, func() { ui.Icon(lucide.TriangleAlert()).Style(s.Size(16), kit.ToneDanger) })
+					kit.Switch(m.Clear, m.tr("fields.clear")).OnChange(m.save)
+				})
+			})
+		})
 	})
 }
 

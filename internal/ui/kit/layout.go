@@ -7,11 +7,19 @@ import (
 
 // FormSection renders a titled settings section with an icon header and subtle divider.
 func FormSection(icon *ui.SVG, title string, body func()) {
+	FormSectionActions(icon, title, nil, body)
+}
+
+// FormSectionActions renders a titled settings section with optional right-aligned header actions.
+func FormSectionActions(icon *ui.SVG, title string, actions, body func()) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(16)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 			ui.Row().Style(Row, s.Width(s.Fill)).Children(func() {
 				ui.Icon(icon).Style(s.Size(16), ToneSecondary)
-				ui.Text(title).Style(TextSubtitle)
+				ui.Text(title).Style(TextSubtitle, Grow)
+				if actions != nil {
+					actions()
+				}
 			})
 			ui.Divider().Style(s.Background(BorderSubtle))
 		})
