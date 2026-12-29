@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/abema/go-mp4"
@@ -729,5 +730,378 @@ func TestM4ARejectsInvalidContainer(t *testing.T) {
 	must(t, os.WriteFile(truncPath, []byte{0, 0, 0, 12, 'f', 't', 'y', 'p', 'M', '4', 'A', ' '}, 0o644))
 	if _, err := readM4ATags(truncPath); !errors.Is(err, ErrInvalidMP4) {
 		t.Fatalf("expected ErrInvalidMP4 for moov-less m4a, got %v", err)
+	}
+}
+
+func readFLACAudioStreamForTest(t *testing.T, path string) (int64, []byte) {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	must(t, err)
+	br := bytes.NewReader(raw)
+	hdr, err := parseFLACHeader(br)
+	must(t, err)
+	audio, err := io.ReadAll(br)
+	must(t, err)
+	return hdr.audioOffset, audio
+}
+
+func TestFLACInPlaceOverwriteAndFallback(t *testing.T) {
+	b := sample(t, "inplace.flac")
+	p := b.Files[0].Path
+	_, origAudio := readFLACAudioStreamForTest(t, p)
+
+	// 1) Initial write establishes 4096-byte PADDING block.
+	b.Options.Fields = map[string]bool{config.FieldTitle: true}
+	b.Album.Tracks[0].Title = "First Title"
+	must(t, b.Write(t.Context(), nil).Items[0].Err)
+
+	infoBefore, err := os.Stat(p)
+	must(t, err)
+	offsetBefore, _ := readFLACAudioStreamForTest(t, p)
+
+	// 2) Second write fits inside existing PADDING -> must overwrite in-place (same file ID, offset, size).
+	b.Files, err = Scan([]string{p})
+	must(t, err)
+	b.Album.Tracks[0].Title = "Second Title Slightly Longer"
+	must(t, b.Write(t.Context(), nil).Items[0].Err)
+
+	infoAfter, err := os.Stat(p)
+	must(t, err)
+	offsetAfter, audioAfter := readFLACAudioStreamForTest(t, p)
+	if !os.SameFile(infoBefore, infoAfter) || infoBefore.Size() != infoAfter.Size() || offsetBefore != offsetAfter {
+		t.Fatalf("expected FLAC in-place overwrite: sameFile=%v size=%d->%d offset=%d->%d",
+			os.SameFile(infoBefore, infoAfter), infoBefore.Size(), infoAfter.Size(), offsetBefore, offsetAfter)
+	}
+	if !bytes.Equal(origAudio, audioAfter) {
+		t.Fatal("FLAC audio frames changed after in-place write")
+	}
+	if got := readTagsForTest(t, p); !slices.Equal(got["TITLE"], []string{"Second Title Slightly Longer"}) {
+		t.Fatalf("unexpected title after in-place write: %v", got["TITLE"])
+	}
+
+	// 3) 1..3 byte remainder boundary (rem == 2): cannot form a 4-byte PADDING block, must fall back cleanly.
+	b.Files, err = Scan([]string{p})
+	must(t, err)
+	b.Album.Tracks[0].Title = "Boundary"
+	rawNow, err := os.ReadFile(p)
+	must(t, err)
+	hdrNow, err := parseFLACHeader(bytes.NewReader(rawNow))
+	must(t, err)
+	probeTags := b.tagsFor(p, &b.Album.Tracks[0])
+	probeBlocks, err := buildFLACBlocks(hdrNow, probeTags, false, nil)
+	must(t, err)
+	remNow := hdrNow.audioOffset - flacHeaderSize(probeBlocks)
+	// Pad Title so rem becomes exactly 2 bytes.
+	if remNow >= 6 {
+		b.Album.Tracks[0].Title += strings.Repeat("a", int(remNow-2))
+		must(t, b.Write(t.Context(), nil).Items[0].Err)
+		_, audioBoundary := readFLACAudioStreamForTest(t, p)
+		if !bytes.Equal(origAudio, audioBoundary) {
+			t.Fatal("FLAC audio frames corrupted on 2-byte remainder fallback")
+		}
+		if got := readTagsForTest(t, p); !slices.Equal(got["TITLE"], []string{b.Album.Tracks[0].Title}) {
+			t.Fatalf("unexpected title after 2-byte remainder fallback: %v", got["TITLE"])
+		}
+	}
+
+	// 4) Cover larger than available padding -> must fall back to full rewrite and preserve audio.
+	b.Files, err = Scan([]string{p})
+	must(t, err)
+	b.Options.Fields = map[string]bool{config.FieldCover: true}
+	var bigCover bytes.Buffer
+	must(t, jpeg.Encode(&bigCover, image.NewRGBA(image.Rect(0, 0, 256, 256)), &jpeg.Options{Quality: 95}))
+	// Ensure cover payload exceeds 4096-byte padding by appending JPEG comment/padding bytes or larger image.
+	coverBytes := append(bigCover.Bytes(), make([]byte, 8192)...)
+	b.Cover = coverBytes
+	must(t, b.Write(t.Context(), nil).Items[0].Err)
+
+	pics, _ := readFLACPicturesForTest(t, p)
+	_, audioFallback := readFLACAudioStreamForTest(t, p)
+	if len(pics) != 1 || !bytes.Equal(pics[0].data, coverBytes) || !bytes.Equal(origAudio, audioFallback) {
+		t.Fatalf("FLAC overflow fallback failed: pics=%d audioMatch=%v", len(pics), bytes.Equal(origAudio, audioFallback))
+	}
+}
+
+func TestM4AInPlaceOverwriteAndFallback(t *testing.T) {
+	origRaw, err := os.ReadFile("../../testdata/silence.m4a")
+	must(t, err)
+
+	// Subtest 1: Faststart M4A internal moov free box absorbs edits in-place.
+	t.Run("internal-free", func(t *testing.T) {
+		b := sample(t, "faststart.m4a")
+		p := b.Files[0].Path
+		must(t, os.WriteFile(p, buildMP4LayoutForTest(t, origRaw, false, false), 0o644))
+		origMdat, _, _ := extractMP4MdatAndOffsets(t, p)
+
+		// First write grows moov and adds 4096-byte internal free padding.
+		b.Files, err = Scan([]string{p})
+		must(t, err)
+		b.Options.Fields = map[string]bool{config.FieldTitle: true}
+		b.Album.Tracks[0].Title = "Initial"
+		must(t, b.Write(t.Context(), nil).Items[0].Err)
+
+		infoBefore, err := os.Stat(p)
+		must(t, err)
+		_, stcoBefore, _ := extractMP4MdatAndOffsets(t, p)
+
+		// Second write fits inside internal free box -> in-place (same file ID, size, stco).
+		b.Files, err = Scan([]string{p})
+		must(t, err)
+		b.Album.Tracks[0].Title = "Updated In Place"
+		must(t, b.Write(t.Context(), nil).Items[0].Err)
+
+		infoAfter, err := os.Stat(p)
+		must(t, err)
+		afterMdat, stcoAfter, _ := extractMP4MdatAndOffsets(t, p)
+		if !os.SameFile(infoBefore, infoAfter) || infoBefore.Size() != infoAfter.Size() {
+			t.Fatalf("expected M4A in-place overwrite: sameFile=%v size=%d->%d",
+				os.SameFile(infoBefore, infoAfter), infoBefore.Size(), infoAfter.Size())
+		}
+		if !slices.Equal(stcoBefore[0], stcoAfter[0]) || !bytes.Equal(origMdat, afterMdat) {
+			t.Fatalf("M4A in-place write modified stco or mdat: stco %v -> %v", stcoBefore[0], stcoAfter[0])
+		}
+		if got := readTagsForTest(t, p); !slices.Equal(got["TITLE"], []string{"Updated In Place"}) {
+			t.Fatalf("unexpected title: %v", got["TITLE"])
+		}
+	})
+
+	// Subtest 2: Faststart M4A with adjacent top-level free box immediately after moov.
+	t.Run("adjacent-top-level-free", func(t *testing.T) {
+		b := sample(t, "adj-free.m4a")
+		p := b.Files[0].Path
+		faststart := buildMP4LayoutForTest(t, origRaw, false, false)
+
+		// Insert a 4096-byte top-level free box between moov and mdat, shifting stco accordingly.
+		br := bytes.NewReader(faststart)
+		top, moovIdx, err := scanMP4TopLevel(br)
+		must(t, err)
+		moovPayload, err := readBoxPayload(br, top[moovIdx])
+		must(t, err)
+		freeBox := makeFreeBox(4096)
+		patchedMoov := patchMoovPayloadForTest(t, moovPayload, int64(len(freeBox)), top[moovIdx].Offset+top[moovIdx].Size)
+		var buf bytes.Buffer
+		for i, bi := range top {
+			if i == moovIdx {
+				buf.Write(patchedMoov)
+				buf.Write(freeBox)
+				continue
+			}
+			_, err := bi.SeekToStart(br)
+			must(t, err)
+			_, err = io.CopyN(&buf, br, int64(bi.Size))
+			must(t, err)
+		}
+		must(t, os.WriteFile(p, buf.Bytes(), 0o644))
+
+		infoBefore, err := os.Stat(p)
+		must(t, err)
+		origMdat, stcoBefore, _ := extractMP4MdatAndOffsets(t, p)
+
+		b.Files, err = Scan([]string{p})
+		must(t, err)
+		b.Options.Fields = map[string]bool{config.FieldTitle: true, config.FieldLyrics: true}
+		b.Album.Tracks[0].Title = strings.Repeat("LongTitle", 20)
+		must(t, b.Write(t.Context(), nil).Items[0].Err)
+
+		infoAfter, err := os.Stat(p)
+		must(t, err)
+		afterMdat, stcoAfter, _ := extractMP4MdatAndOffsets(t, p)
+		if !os.SameFile(infoBefore, infoAfter) || infoBefore.Size() != infoAfter.Size() {
+			t.Fatalf("expected adjacent-free in-place write: sameFile=%v size=%d->%d",
+				os.SameFile(infoBefore, infoAfter), infoBefore.Size(), infoAfter.Size())
+		}
+		if !slices.Equal(stcoBefore[0], stcoAfter[0]) || !bytes.Equal(origMdat, afterMdat) {
+			t.Fatalf("adjacent-free in-place write altered stco or mdat")
+		}
+		if got := readTagsForTest(t, p); !slices.Equal(got["TITLE"], []string{b.Album.Tracks[0].Title}) {
+			t.Fatalf("unexpected title: %v", got["TITLE"])
+		}
+	})
+
+	// Subtest 3: Trailing moov (after mdat) grows and shrinks in-place via Truncate.
+	t.Run("trailing-moov-grow-and-shrink", func(t *testing.T) {
+		b := sample(t, "trailing.m4a")
+		p := b.Files[0].Path
+		must(t, os.WriteFile(p, buildMP4LayoutForTest(t, origRaw, false, true), 0o644))
+
+		infoBefore, err := os.Stat(p)
+		must(t, err)
+		origMdat, stcoBefore, _ := extractMP4MdatAndOffsets(t, p)
+
+		// Grow trailing moov with cover.
+		var coverBuf bytes.Buffer
+		must(t, jpeg.Encode(&coverBuf, image.NewRGBA(image.Rect(0, 0, 16, 16)), nil))
+		b.Files, err = Scan([]string{p})
+		must(t, err)
+		b.Cover = coverBuf.Bytes()
+		must(t, b.Write(t.Context(), nil).Items[0].Err)
+
+		infoGrown, err := os.Stat(p)
+		must(t, err)
+		mdatGrown, stcoGrown, _ := extractMP4MdatAndOffsets(t, p)
+		if !os.SameFile(infoBefore, infoGrown) || infoGrown.Size() <= infoBefore.Size() {
+			t.Fatalf("expected trailing moov in-place grow: sameFile=%v size=%d->%d",
+				os.SameFile(infoBefore, infoGrown), infoBefore.Size(), infoGrown.Size())
+		}
+		if !slices.Equal(stcoBefore[0], stcoGrown[0]) || !bytes.Equal(origMdat, mdatGrown) {
+			t.Fatal("trailing moov grow altered stco or mdat")
+		}
+
+		// Clear tags & cover -> trailing moov shrinks in-place via Truncate.
+		b.Files, err = Scan([]string{p})
+		must(t, err)
+		b.Options.Clear = true
+		b.Options.Fields = map[string]bool{}
+		b.Cover = nil
+		must(t, b.Write(t.Context(), nil).Items[0].Err)
+
+		infoShrunk, err := os.Stat(p)
+		must(t, err)
+		mdatShrunk, stcoShrunk, _ := extractMP4MdatAndOffsets(t, p)
+		if !os.SameFile(infoGrown, infoShrunk) || infoShrunk.Size() >= infoGrown.Size() {
+			t.Fatalf("expected trailing moov in-place shrink: sameFile=%v size=%d->%d",
+				os.SameFile(infoGrown, infoShrunk), infoGrown.Size(), infoShrunk.Size())
+		}
+		if !slices.Equal(stcoBefore[0], stcoShrunk[0]) || !bytes.Equal(origMdat, mdatShrunk) {
+			t.Fatal("trailing moov shrink altered stco or mdat")
+		}
+		if got := readTagsForTest(t, p); len(got) != 0 {
+			t.Fatalf("expected cleared tags, got %v", got)
+		}
+	})
+}
+
+func statFileIDForTest(t *testing.T, path string) os.FileInfo {
+	t.Helper()
+	f, err := os.Open(path)
+	must(t, err)
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	must(t, err)
+	return info
+}
+
+func TestRenameOnlyAndInPlaceRenameSafety(t *testing.T) {
+	// 1) Rename-only (no tag edits) must link+remove without copying the audio file.
+	b := sample(t, "orig.m4a", "orig.flac")
+	b.Options.Fields = map[string]bool{}
+	b.Options.Rename = true
+	b.Options.Template = "{track:02d} - {title}"
+	b.Album.Tracks[0].Title = "One"
+	b.Album.Tracks[1].Title = "Two"
+
+	info0 := statFileIDForTest(t, b.Files[0].Path)
+	info1 := statFileIDForTest(t, b.Files[1].Path)
+
+	r := b.Write(t.Context(), nil)
+	if r.Success != 2 || r.Failed != 0 {
+		t.Fatalf("rename-only failed: %+v", r)
+	}
+	dir := filepath.Dir(b.Files[0].Path)
+	target0 := filepath.Join(dir, "01 - One"+filepath.Ext(b.Files[0].Path))
+	target1 := filepath.Join(dir, "02 - Two"+filepath.Ext(b.Files[1].Path))
+	newInfo0 := statFileIDForTest(t, target0)
+	newInfo1 := statFileIDForTest(t, target1)
+	if !os.SameFile(info0, newInfo0) || !os.SameFile(info1, newInfo1) {
+		t.Fatal("rename-only copied audio instead of linking in-place")
+	}
+
+	// 2) In-place edit + rename must keep file identity and remove old path.
+	b2 := sample(t, "padded.flac")
+	p2 := b2.Files[0].Path
+	b2.Options.Fields = map[string]bool{config.FieldTitle: true}
+	b2.Album.Tracks[0].Title = "Seed"
+	must(t, b2.Write(t.Context(), nil).Items[0].Err)
+
+	var err error
+	b2.Files, err = Scan([]string{p2})
+	must(t, err)
+	seedInfo := statFileIDForTest(t, p2)
+	b2.Options.Rename = true
+	b2.Options.Template = "{title}"
+	b2.Album.Tracks[0].Title = "Renamed"
+	must(t, b2.Write(t.Context(), nil).Items[0].Err)
+
+	renamedPath := filepath.Join(filepath.Dir(p2), "Renamed.flac")
+	renamedInfo := statFileIDForTest(t, renamedPath)
+	if !os.SameFile(seedInfo, renamedInfo) {
+		t.Fatal("in-place edit + rename did not preserve file identity")
+	}
+	if _, err := os.Stat(p2); !os.IsNotExist(err) {
+		t.Fatalf("old path should be removed after rename, stat err=%v", err)
+	}
+	if got := readTagsForTest(t, renamedPath); !slices.Equal(got["TITLE"], []string{"Renamed"}) {
+		t.Fatalf("unexpected title after in-place rename: %v", got["TITLE"])
+	}
+
+	// 3) In-place edit + rename conflict: if target appears concurrently, fail with ErrConflict
+	// and leave BOTH target and source completely untouched.
+	b3 := sample(t, "conflict.flac")
+	p3 := b3.Files[0].Path
+	b3.Options.Fields = map[string]bool{config.FieldTitle: true}
+	b3.Album.Tracks[0].Title = "Before"
+	must(t, b3.Write(t.Context(), nil).Items[0].Err)
+
+	b3.Files, err = Scan([]string{p3})
+	must(t, err)
+	origBytes, err := os.ReadFile(p3)
+	must(t, err)
+	b3.Options.Rename = true
+	b3.Options.Template = "{title}"
+	b3.Album.Tracks[0].Title = "After"
+	conflictTarget := filepath.Join(filepath.Dir(p3), "After.flac")
+
+	r3 := b3.Write(t.Context(), func(p Progress) {
+		if p.Done == 0 {
+			must(t, os.WriteFile(conflictTarget, []byte("keep-existing"), 0o644))
+		}
+	})
+	if !errors.Is(r3.Items[0].Err, ErrConflict) {
+		t.Fatalf("expected ErrConflict, got %+v", r3.Items[0])
+	}
+	gotTarget, err := os.ReadFile(conflictTarget)
+	must(t, err)
+	if string(gotTarget) != "keep-existing" {
+		t.Fatalf("existing target was overwritten: %q", string(gotTarget))
+	}
+	gotSrc, err := os.ReadFile(p3)
+	must(t, err)
+	if !bytes.Equal(origBytes, gotSrc) {
+		t.Fatal("source file was modified despite rename conflict")
+	}
+}
+
+type countingReadSeeker struct {
+	*bytes.Reader
+	bytesRead int64
+}
+
+func (c *countingReadSeeker) Read(p []byte) (int, error) {
+	n, err := c.Reader.Read(p)
+	c.bytesRead += int64(n)
+	return n, err
+}
+
+func TestReadM4ATagsSkipsTrakAndCover(t *testing.T) {
+	b := sample(t, "big-cover.m4a")
+	p := b.Files[0].Path
+
+	var coverBuf bytes.Buffer
+	must(t, jpeg.Encode(&coverBuf, image.NewRGBA(image.Rect(0, 0, 8, 8)), nil))
+	bigCover := append(coverBuf.Bytes(), make([]byte, 256<<10)...)
+	b.Cover = bigCover
+	must(t, b.Write(t.Context(), nil).Items[0].Err)
+
+	raw, err := os.ReadFile(p)
+	must(t, err)
+	cr := &countingReadSeeker{Reader: bytes.NewReader(raw)}
+	tags, err := readM4ATagsFrom(cr)
+	must(t, err)
+
+	if !slices.Equal(tags["TITLE"], []string{"春"}) || !slices.Equal(tags["ARTIST"], []string{"A, B"}) {
+		t.Fatalf("unexpected streamed M4A tags: %v", tags)
+	}
+	if cr.bytesRead >= 16<<10 {
+		t.Fatalf("expected streaming readM4ATagsFrom to skip trak and 256 KiB covr, but read %d bytes", cr.bytesRead)
 	}
 }

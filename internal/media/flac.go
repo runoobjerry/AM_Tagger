@@ -44,11 +44,12 @@ type vorbisEntry struct {
 }
 
 type flacHeader struct {
-	streamInfo []byte
-	other      []flacBlock
-	vendor     string
-	comments   []vorbisEntry
-	pictures   [][]byte
+	audioOffset int64
+	streamInfo  []byte
+	other       []flacBlock
+	vendor      string
+	comments    []vorbisEntry
+	pictures    [][]byte
 }
 
 func walkFLACBlocks(r io.Reader, visit func(kind byte, length uint32) error) error {
@@ -131,8 +132,9 @@ func readFLACTags(path string) (map[string][]string, error) {
 }
 
 func parseFLACHeader(r io.Reader) (*flacHeader, error) {
-	h := &flacHeader{}
+	h := &flacHeader{audioOffset: int64(len(flacMagic))}
 	err := walkFLACBlocks(r, func(kind byte, length uint32) error {
+		h.audioOffset += 4 + int64(length)
 		if kind == flacBlockPadding {
 			if _, err := io.CopyN(io.Discard, r, int64(length)); err != nil {
 				return fmt.Errorf("%w: %w", ErrInvalidFLAC, err)
@@ -335,60 +337,90 @@ func buildFLACBlocks(h *flacHeader, tags map[string][]string, clearExisting bool
 	for _, pic := range pictures {
 		blocks = append(blocks, flacBlock{kind: flacBlockPicture, data: pic})
 	}
-
-	blocks = append(blocks, flacBlock{kind: flacBlockPadding, data: make([]byte, flacPaddingSize)})
 	return blocks, nil
 }
 
-func writeFLACAudio(root, stage *os.Root, old, name string, want os.FileInfo, tags map[string][]string, clearExisting bool, cover []byte) (os.FileInfo, error) {
-	src, err := root.Open(old)
-	if err != nil {
-		return nil, err
+func flacHeaderSize(blocks []flacBlock) int64 {
+	total := int64(len(flacMagic))
+	for _, blk := range blocks {
+		total += 4 + int64(len(blk.data))
 	}
-	defer func() { _ = src.Close() }()
+	return total
+}
 
-	info, err := src.Stat()
+func encodeFLACHeader(blocks []flacBlock) []byte {
+	buf := make([]byte, 0, flacHeaderSize(blocks))
+	buf = append(buf, flacMagic...)
+	for i, blk := range blocks {
+		first := blk.kind & 0x7F
+		if i == len(blocks)-1 {
+			first |= 0x80
+		}
+		u := checkedUint32(len(blk.data))
+		buf = append(buf, first, byte((u>>16)&0xFF), byte((u>>8)&0xFF), byte(u&0xFF))
+		buf = append(buf, blk.data...)
+	}
+	return buf
+}
+
+func writeFLACAudio(root, stage *os.Root, old, name string, want os.FileInfo, tags map[string][]string, clearExisting bool, cover []byte, beforeInPlace func() error) (bool, os.FileInfo, error) {
+	src, err := openCheckedAudio(root, old, os.O_RDWR, want)
 	if err != nil {
-		return nil, err
+		return false, nil, err
 	}
-	if !os.SameFile(info, want) {
-		return nil, ErrChanged
-	}
+	defer func() {
+		if src != nil {
+			_ = src.Close()
+		}
+	}()
 
 	br := bufio.NewReaderSize(src, 64*1024)
 	header, err := parseFLACHeader(br)
 	if err != nil {
-		return nil, err
+		return false, nil, err
 	}
 	blocks, err := buildFLACBlocks(header, tags, clearExisting, cover)
 	if err != nil {
-		return nil, err
+		return false, nil, err
 	}
+
+	rem := header.audioOffset - flacHeaderSize(blocks)
+	if rem == 0 || (rem >= 4 && rem-4 <= flacMaxBlockSize) {
+		if rem >= 4 {
+			blocks = append(blocks, flacBlock{kind: flacBlockPadding, data: make([]byte, rem-4)})
+		}
+		encoded := encodeFLACHeader(blocks)
+		if beforeInPlace != nil {
+			if err := beforeInPlace(); err != nil {
+				return false, nil, err
+			}
+		}
+		writeErr := writeFullAt(src, encoded, 0)
+		closeErr := src.Close()
+		src = nil
+		if writeErr != nil {
+			return true, nil, writeErr
+		}
+		return true, nil, closeErr
+	}
+
+	// Header does not fit in existing metadata region; fall back to staged full rewrite.
+	blocks = append(blocks, flacBlock{kind: flacBlockPadding, data: make([]byte, flacPaddingSize)})
+	encoded := encodeFLACHeader(blocks)
 
 	dst, err := stage.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, want.Mode().Perm())
 	if err != nil {
-		return nil, err
+		return false, nil, err
 	}
 
 	writeErr := func() error {
-		if _, err := io.WriteString(dst, flacMagic); err != nil {
+		if _, err := dst.Write(encoded); err != nil {
 			return err
 		}
-		for i, blk := range blocks {
-			first := blk.kind & 0x7F
-			if i == len(blocks)-1 {
-				first |= 0x80
-			}
-			u := checkedUint32(len(blk.data))
-			hdr := [4]byte{first, byte((u >> 16) & 0xFF), byte((u >> 8) & 0xFF), byte(u & 0xFF)}
-			if _, err := dst.Write(hdr[:]); err != nil {
-				return err
-			}
-			if _, err := dst.Write(blk.data); err != nil {
-				return err
-			}
+		if _, err := src.Seek(header.audioOffset, io.SeekStart); err != nil {
+			return err
 		}
-		_, err := io.Copy(dst, br)
+		_, err := copyLarge(dst, src)
 		return err
 	}()
 
@@ -399,5 +431,9 @@ func writeFLACAudio(root, stage *os.Root, old, name string, want os.FileInfo, ta
 	if closeErr := dst.Close(); writeErr == nil {
 		writeErr = closeErr
 	}
-	return id, writeErr
+	if srcCloseErr := src.Close(); writeErr == nil {
+		writeErr = srcCloseErr
+	}
+	src = nil
+	return false, id, writeErr
 }

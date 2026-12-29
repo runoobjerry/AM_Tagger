@@ -290,44 +290,22 @@ func (b Batch) write(j job, covered map[string]bool) (bool, error) {
 	}
 
 	published := false
-	if edit || old != j.target { //nolint:nestif // copy, tag, re-verify, and exclusive publish must stay coupled to the staging cleanup scope
-		name := "audio" + filepath.Ext(old)
-		defer func() { _ = stage.Remove(name) }()
-		rel := filepath.Join(work, name)
-		temp := filepath.Join(dir, rel)
-		var id os.FileInfo
-		switch {
-		case edit && isFLAC(old):
-			id, err = writeFLACAudio(root, stage, old, name, j.File.info, tags, b.Options.Clear, cover)
-		case edit:
-			id, err = writeM4AAudio(root, stage, old, name, j.File.info, tags, b.Options.Clear, cover)
-		default:
-			id, err = copyAudio(root, stage, old, name, j.File.info)
-		}
+	switch {
+	case edit:
+		published, err = b.writeAudio(root, stage, dir, work, old, j, tags, cover, needCover)
 		if err != nil {
+			return published, err
+		}
+	case old != j.target:
+		// Rename-only: atomically link to the new name without copying the audio payload.
+		if err = root.Link(old, j.target); err != nil {
 			return false, err
 		}
-		if err = checkTemp(dir, temp, id); err != nil {
-			return false, err
+		if err = j.File.check(); err != nil {
+			return true, err
 		}
-		if err = j.check(needCover); err != nil {
-			return false, err
-		}
-		if old == j.target {
-			if err = root.Rename(rel, old); err != nil {
-				return false, err
-			}
-		} else {
-			// Link is exclusive even if a target appeared after preflight.
-			if err = root.Link(rel, j.target); err != nil {
-				return false, err
-			}
-			if err = j.File.check(); err != nil {
-				return true, err
-			}
-			if err = root.Remove(old); err != nil {
-				return true, err
-			}
+		if err = root.Remove(old); err != nil {
+			return true, err
 		}
 		published = true
 	}
@@ -347,32 +325,118 @@ func (b Batch) write(j job, covered map[string]bool) (bool, error) {
 	return published, nil
 }
 
-func copyAudio(root, stage *os.Root, old, name string, want os.FileInfo) (os.FileInfo, error) {
-	src, err := root.Open(old)
+func (b Batch) writeAudio(root, stage *os.Root, dir, work, old string, j job, tags map[string][]string, cover []byte, needCover bool) (bool, error) {
+	name := "audio" + filepath.Ext(old)
+	defer func() { _ = stage.Remove(name) }()
+	rel := filepath.Join(work, name)
+	temp := filepath.Join(dir, rel)
+	linked := false
+	beforeInPlace := func() error {
+		if err := j.check(needCover); err != nil {
+			return err
+		}
+		if old != j.target {
+			// Link is exclusive even if a target appeared after preflight.
+			if err := root.Link(old, j.target); err != nil {
+				return err
+			}
+			linked = true
+		}
+		return nil
+	}
+	var (
+		inPlace bool
+		id      os.FileInfo
+		err     error
+	)
+	if isFLAC(old) {
+		inPlace, id, err = writeFLACAudio(root, stage, old, name, j.File.info, tags, b.Options.Clear, cover, beforeInPlace)
+	} else {
+		inPlace, id, err = writeM4AAudio(root, stage, old, name, j.File.info, tags, b.Options.Clear, cover, beforeInPlace)
+	}
+	if err != nil {
+		if linked {
+			_ = root.Remove(j.target)
+		}
+		return false, err
+	}
+	if inPlace {
+		if linked {
+			if err := root.Remove(old); err != nil {
+				return true, err
+			}
+		}
+		return true, nil
+	}
+	if pub, err := publishStagedAudio(root, dir, rel, temp, old, j, needCover, id); err != nil {
+		return pub, err
+	}
+	return true, nil
+}
+
+func publishStagedAudio(root *os.Root, dir, rel, temp, old string, j job, needCover bool, id os.FileInfo) (bool, error) {
+	if err := checkTemp(dir, temp, id); err != nil {
+		return false, err
+	}
+	if err := j.check(needCover); err != nil {
+		return false, err
+	}
+	if old == j.target {
+		return false, root.Rename(rel, old)
+	}
+	// Link is exclusive even if a target appeared after preflight.
+	if err := root.Link(rel, j.target); err != nil {
+		return false, err
+	}
+	if err := j.File.check(); err != nil {
+		return true, err
+	}
+	if err := root.Remove(old); err != nil {
+		return true, err
+	}
+	return true, nil
+}
+
+const audioCopyBufSize = 1 << 20
+
+func copyLarge(dst io.Writer, src io.Reader) (int64, error) {
+	// Wrap src and dst to bypass os.File's WriteTo/ReadFrom stubs on Windows/macOS,
+	// which otherwise fall back to io.copyBuffer's 32 KiB buffer.
+	buf := make([]byte, audioCopyBufSize)
+	return io.CopyBuffer(struct{ io.Writer }{dst}, struct{ io.Reader }{src}, buf)
+}
+
+func copyLargeN(dst io.Writer, src io.Reader, n int64) (int64, error) {
+	return copyLarge(dst, io.LimitReader(src, n))
+}
+
+func writeFullAt(f *os.File, data []byte, off int64) error {
+	for len(data) > 0 {
+		n, err := f.WriteAt(data, off)
+		if err != nil {
+			return err
+		}
+		data = data[n:]
+		off += int64(n)
+	}
+	return nil
+}
+
+func openCheckedAudio(root *os.Root, name string, flag int, want os.FileInfo) (*os.File, error) {
+	f, err := root.OpenFile(name, flag, 0)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = src.Close() }()
-	info, err := src.Stat()
+	info, err := f.Stat()
 	if err != nil {
+		_ = f.Close()
 		return nil, err
 	}
-	if !os.SameFile(info, want) {
+	if !os.SameFile(info, want) || info.Size() != want.Size() || !info.ModTime().Equal(want.ModTime()) {
+		_ = f.Close()
 		return nil, ErrChanged
 	}
-	f, err := stage.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, want.Mode().Perm())
-	if err != nil {
-		return nil, err
-	}
-	_, err = io.Copy(f, src)
-	var id os.FileInfo
-	if err == nil {
-		id, err = f.Stat()
-	}
-	if e := f.Close(); err == nil {
-		err = e
-	}
-	return id, err
+	return f, nil
 }
 
 func checkTemp(root, path string, want os.FileInfo) error {
