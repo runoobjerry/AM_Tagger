@@ -47,22 +47,16 @@ func (s statusError) Error() string { return fmt.Sprintf("%s (HTTP %d)", ErrRequ
 func (s statusError) Unwrap() error { return ErrRequest }
 
 func (s statusError) Is(target error) bool {
-	return target == s.category()
-}
-
-func (s statusError) category() error {
 	switch s {
 	case http.StatusUnauthorized:
-		return ErrAuth
+		return target == ErrAuth
 	case http.StatusForbidden:
-		return ErrForbidden
+		return target == ErrForbidden
 	case http.StatusTooManyRequests:
-		return ErrRateLimited
+		return target == ErrRateLimited
+	default:
+		return s >= 500 && s < 600 && target == ErrServiceUnavailable
 	}
-	if s >= 500 && s < 600 {
-		return ErrServiceUnavailable
-	}
-	return ErrRequest
 }
 
 // Keep request URLs and response contents out of errors.
@@ -286,21 +280,6 @@ func (c *Client) refreshPublic(ctx context.Context, stale string) (string, error
 	return c.loadPublic(ctx, stale)
 }
 
-// Keep script status codes out of API retries and lyrics fallback.
-func scriptFailure(err, previous error) error {
-	if status, ok := errors.AsType[statusError](err); ok {
-		cause := status.category()
-		if errors.Is(cause, ErrAuth) || errors.Is(cause, ErrRequest) {
-			return previous
-		}
-		return cause
-	}
-	if errors.Is(err, ErrNetwork) || errors.Is(err, context.DeadlineExceeded) {
-		return err
-	}
-	return previous
-}
-
 func (c *Client) loadPublic(ctx context.Context, stale string) (string, error) {
 	return flightDo(ctx, &c.flight, "public", func(fctx context.Context) (string, error) {
 		c.mu.Lock()
@@ -340,7 +319,13 @@ func (c *Client) loadPublic(ctx context.Context, stale string) (string, error) {
 				if cause := fctx.Err(); cause != nil {
 					return "", cause
 				}
-				failure = scriptFailure(err, failure)
+				// Script status codes must not trigger API retries or lyrics fallback.
+				for _, cause := range []error{ErrNetwork, context.DeadlineExceeded, ErrForbidden, ErrRateLimited, ErrServiceUnavailable} {
+					if errors.Is(err, cause) {
+						failure = cause
+						break
+					}
+				}
 				continue
 			}
 			if found != "" {
