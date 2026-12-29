@@ -1,6 +1,6 @@
 # AGENTS.md
 
-**AM Tagger** 是基于 Go + MyGo 原生 GPU UI + `go.senan.xyz/taglib` 的 Apple Music 专辑打标桌面应用（macOS / Windows，无命令行模式）。
+**AM Tagger** 是基于 Go + MyGo 原生 GPU UI + 纯 Go MP4（`github.com/abema/go-mp4`）/ FLAC 元数据引擎的 Apple Music 专辑打标桌面应用（macOS / Windows，无命令行模式）。
 
 ## 权限与交付边界
 
@@ -60,4 +60,4 @@ CGO_ENABLED=0 golangci-lint run ./...
 | 发布包安装、隔离运行与启动日志排查 | [发布包启动与日志](docs/LAUNCHER.md) |
 | 新增组件类型或需要突破性视觉/交互参考（再按 MyGo 原生适配） | [Lobe UI llms.txt](https://ui.lobehub.com/llms.txt) |
 | 核对 MyGo API、信号、i18n、桌面能力或打包配置 | [MyGo 文档总览](https://github.com/egoist/mygo/blob/main/docs/README.md) |
-| 核对 MP4 封面、标准标签与 `----` 自定义原子读写 | `go doc go.senan.xyz/taglib` |
+| 核对 MP4 Box 结构、封面、标准标签与 `----` 自定义原子读写 | `go doc github.com/abema/go-mp4` 与 [mp4.go](internal/media/mp4.go) |

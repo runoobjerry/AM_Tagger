@@ -11,7 +11,7 @@
   <p>
     <img src="https://img.shields.io/badge/Go-1.27.4-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.27.4" />
     <img src="https://img.shields.io/badge/MyGo-1.0.0--beta.14-FA243C?style=flat-square" alt="MyGo 1.0.0-beta.14" />
-    <img src="https://img.shields.io/badge/TagLib-0.15.1-8B5CF6?style=flat-square" alt="TagLib 0.15.1" />
+    <img src="https://img.shields.io/badge/go--mp4-1.8.0-8B5CF6?style=flat-square" alt="go-mp4 1.8.0" />
     <img src="https://img.shields.io/badge/CGO-Disabled-475569?style=flat-square" alt="CGO Disabled" />
   </p>
 
@@ -101,7 +101,7 @@ Basic album metadata, credits, and artwork can be fetched without a subscription
 ### Supported Tags & Rules
 
 - **Standard fields**: `title`, `artist`, `album`, `album_artist`, `composer`, `genre`, `date`, `track` (with total), `disc` (with total), `isrc`, `upc`, `label`, `copyright`, `cover`, `lyrics`, `credits` (for FLAC, track/disc numbers are written as `TRACKNUMBER`/`TRACKTOTAL` and `DISCNUMBER`/`DISCTOTAL`, and barcode is written as `BARCODE`).
-- **Multi-value splitting**: `Artist`, `Album Artist`, `Composer`, and credit values are split into multiple values on `,` or `&`.
+- **Multi-value splitting**: Credit values are split into multiple values on `,` or `&`. `Artist`, `Album Artist`, and `Composer` are written as multi-value tags in FLAC, and normalized and joined with `", "` into a single string in M4A.
 - **Credit mapping**: `Lyrics` and `Lyricist` roles are merged into `LYRICIST`. Credit roles that collide with standard tag names are prefixed with `CREDIT ` to avoid overwriting standard fields.
 - **Sidecar files**: `Cover.jpg` is written once per output directory. Exported `.lrc` / `.ttml` files follow the final audio filename.
 

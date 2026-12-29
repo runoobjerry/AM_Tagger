@@ -260,7 +260,7 @@ func (b Batch) write(j job, covered map[string]bool) (bool, error) {
 		return false, err
 	}
 	defer func() { _ = root.Close() }()
-	// TagLib needs a pathname. Isolate its copy in a private, same-volume directory.
+	// Isolate staged audio and sidecars in a private, same-volume directory.
 	work := ".am-" + rand.Text()
 	if err = root.Mkdir(work, 0o700); err != nil {
 		return false, err
@@ -295,11 +295,13 @@ func (b Batch) write(j job, covered map[string]bool) (bool, error) {
 		defer func() { _ = stage.Remove(name) }()
 		rel := filepath.Join(work, name)
 		temp := filepath.Join(dir, rel)
-		flacEdit := edit && isFLAC(old)
 		var id os.FileInfo
-		if flacEdit {
+		switch {
+		case edit && isFLAC(old):
 			id, err = writeFLACAudio(root, stage, old, name, j.File.info, tags, b.Options.Clear, cover)
-		} else {
+		case edit:
+			id, err = writeM4AAudio(root, stage, old, name, j.File.info, tags, b.Options.Clear, cover)
+		default:
 			id, err = copyAudio(root, stage, old, name, j.File.info)
 		}
 		if err != nil {
@@ -307,14 +309,6 @@ func (b Batch) write(j job, covered map[string]bool) (bool, error) {
 		}
 		if err = checkTemp(dir, temp, id); err != nil {
 			return false, err
-		}
-		if edit && !flacEdit {
-			if err = writeTags(temp, tags, b.Options.Clear, cover); err != nil {
-				return false, err
-			}
-			if err = checkTemp(dir, temp, id); err != nil {
-				return false, err
-			}
 		}
 		if err = j.check(needCover); err != nil {
 			return false, err

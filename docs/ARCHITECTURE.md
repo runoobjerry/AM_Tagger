@@ -6,7 +6,7 @@
 
 ## 系统地图
 
-AM Tagger 是单进程原生桌面应用，基于 Go、MyGo 原生 GPU 界面、`go.senan.xyz/taglib`（内嵌 WebAssembly，处理 M4A）与纯 Go 流式 FLAC 元数据块读写器，在 macOS 与 Windows 上将本地文件扫描、Apple Music 元数据拉取、只读预览与隔离写入解耦。
+AM Tagger 是单进程原生桌面应用，基于 Go、MyGo 原生 GPU 界面、纯 Go 流式 MP4（`github.com/abema/go-mp4`）与 FLAC 元数据读写器，在 macOS 与 Windows 上将本地文件扫描、Apple Music 元数据拉取、只读预览与隔离写入解耦。
 
 ```mermaid
 flowchart LR
@@ -16,7 +16,7 @@ flowchart LR
   UI --> Media["internal/media 扫描、配对与写入"]
   UI --> AM
   UI --> Cfg
-  Media --> TagLib["taglib (WASM)"]
+  Media --> MP4["go-mp4 (纯 Go ISO-BMFF)"]
   Media --> FS["本地音频目录 (os.Root)"]
   Media --> AM
   Media --> Cfg
@@ -42,7 +42,7 @@ flowchart LR
 
 - **单向分层**：核心业务包（`config`、`applemusic`、`media`）不得反向依赖 `internal/ui` 或 MyGo；`internal/ui/kit` 保持零业务依赖。
 - **显式装配**：由 `cmd/am-tagger` 在启动阶段组装客户端与窗口回调，不依赖全局业务单例。
-- **零 CGO**：业务代码、跨平台静态检查与正式构建保持 `CGO_ENABLED=0`，TagLib 通过内嵌 WebAssembly 运行时读写媒体文件（仅本机竞态测试按 Go 运行时要求启用 CGO）。
+- **零 CGO**：业务代码、跨平台静态检查与正式构建保持 `CGO_ENABLED=0`，M4A（基于 `github.com/abema/go-mp4`）与 FLAC 均采用纯 Go 流式读写（仅本机竞态测试按 Go 运行时要求启用 CGO）。
 
 ### 状态放在哪里
 
@@ -92,7 +92,7 @@ flowchart TB
   Loop --> Check{"当前曲目预检与实时校验通过？"}
   Check -->|否| Fail["记为失败，继续下一首"]
   Check -->|是| Stage["在音频所在目录创建隔离临时目录 (os.Root)"]
-  Stage --> Tag["按需复制音频并由 TagLib 写标签与封面（仅导出歌词时跳过）"]
+  Stage --> Tag["按需流式重写音频标签与封面（纯 Go MP4 / FLAC，仅导出歌词时跳过）"]
   Tag --> Publish{"是否重命名？"}
   Publish -->|同名写回| Replace["原子替换原音频"]
   Publish -->|改名发布| Link["硬链接排他创建目标，复核源文件后删除旧文件"]
@@ -106,9 +106,9 @@ flowchart TB
   Cancelled --> Finish
 ```
 
-- **写前校验与隔离暂存**：确认前由 `Preflight` 检查冲突与路径安全，执行时按当前磁盘状态再次核对；勾选「不再提醒」仅跳过确认弹窗，不跳过校验。写入在音频所在目录的私有临时子目录内经 `os.Root` 隔离完成：M4A 复制副本后由 TagLib 读写，FLAC 通过纯 Go 流式解析并重建头部元数据块后单次大缓冲拷贝音频流，全程核验文件身份；仅导出外置歌词时不改写原音频。
+- **写前校验与隔离暂存**：确认前由 `Preflight` 检查冲突与路径安全，执行时按当前磁盘状态再次核对；勾选「不再提醒」仅跳过确认弹窗，不跳过校验。写入在音频所在目录的私有临时子目录内经 `os.Root` 隔离完成：M4A 重建 `moov`（含 `udta/meta/ilst` 与多轨 `stco`/`co64` 偏移修正）后流式直拷 `mdat` 等非 `moov` 盒，FLAC 通过纯 Go 流式解析并重建头部元数据块后单次大缓冲拷贝音频流，全程核验文件身份；仅导出外置歌词时不改写原音频。
 - **排他发布与外置文件**：同名写回通过原子替换完成；改名时通过硬链接排他创建目标，目标已存在或文件系统不支持硬链接时失败并保留原文件。外置 `Cover.jpg` 每个目录仅发布一次，外置歌词跟随最终音频名覆盖同名文件；音频与外置文件独立发布，后续失败不自动回滚已发布文件。
-- **字段、制作人员与模板边界**：仅提交已勾选且有值的字段，开启清空开关时才先移除旧封面与旧标签；FLAC 写入时将音轨号与碟号拆分为 `TRACKNUMBER`/`TRACKTOTAL`、`DISCNUMBER`/`DISCTOTAL` 并将条码写入 `BARCODE`（合并写入模式下勾选对应字段时同步清理 `TOTALTRACKS`/`TOTALDISCS`/`UPC` 同义旧键）；制作人员角色映射会避开与标准标签同名的键，FLAC 下直接跳过含 Vorbis 非法字符的键。重命名模板缺失文本字段时回退原标签值，并自动清洗非法字符与 Windows 保留名。
+- **字段、制作人员与模板边界**：仅提交已勾选且有值的字段，开启清空开关时才先移除旧封面与旧标签；未开启清空时，M4A 与 FLAC 均完整保留未勾选字段、未知原子与副图（勾选封面时仅替换索引 0）。M4A 中 `ARTIST`/`ALBUMARTIST`/`COMPOSER` 经 `,`/`&` 拆分后以 `", "` 拼接为单值字符串写入、`Credits` 写入多值 `----:com.apple.iTunes` 原子；FLAC 写入时将音轨号与碟号拆分为 `TRACKNUMBER`/`TRACKTOTAL`、`DISCNUMBER`/`DISCTOTAL` 并将条码写入 `BARCODE`（合并写入模式下勾选对应字段时同步清理 `TOTALTRACKS`/`TOTALDISCS`/`UPC` 同义旧键），所有多人字段均以多条 Vorbis Comment 写入；制作人员角色映射会避开与标准标签同名的键，FLAC 下直接跳过含 Vorbis 非法字符的键。重命名模板缺失文本字段时回退原标签值，并自动清洗非法字符与 Windows 保留名。
 - **顺序执行与取消收尾**：单个后台协程顺序处理曲目。取消时等待当前曲目完成，未开始项记为取消并计入跳过；单首失败不中断整批任务。写入结束后重扫已发布文件以更新列表路径与标签，同时释放预览引用与请求缓存。
 
 ## 业务与安全不变量

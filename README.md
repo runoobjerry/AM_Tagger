@@ -11,7 +11,7 @@
   <p>
     <img src="https://img.shields.io/badge/Go-1.27.4-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.27.4" />
     <img src="https://img.shields.io/badge/MyGo-1.0.0--beta.14-FA243C?style=flat-square" alt="MyGo 1.0.0-beta.14" />
-    <img src="https://img.shields.io/badge/TagLib-0.15.1-8B5CF6?style=flat-square" alt="TagLib 0.15.1" />
+    <img src="https://img.shields.io/badge/go--mp4-1.8.0-8B5CF6?style=flat-square" alt="go-mp4 1.8.0" />
     <img src="https://img.shields.io/badge/CGO-Disabled-475569?style=flat-square" alt="CGO Disabled" />
   </p>
 
@@ -101,7 +101,7 @@
 ### 支持的标签与规则
 
 - **基础字段**：`title`、`artist`、`album`、`album_artist`、`composer`、`genre`、`date`、`track`（含总数）、`disc`（含总数）、`isrc`、`upc`、`label`、`copyright`、`cover`、`lyrics`、`credits`（FLAC 中音轨/碟号按 `TRACKNUMBER`/`TRACKTOTAL`、`DISCNUMBER`/`DISCTOTAL` 拆分写入，条码写入 `BARCODE`）。
-- **多值拆分**：`Artist`、`Album Artist`、`Composer` 与制作人员值按英文逗号 `,` 或 `&` 拆分为多值写入。
+- **多值拆分**：制作人员值按英文逗号 `,` 或 `&` 拆分为多值写入；`Artist`、`Album Artist`、`Composer` 在 FLAC 中拆分为多值写入，在 M4A 中规范化拆分后以 `", "` 拼接为单值写入。
 - **制作人员映射**：`Lyrics` 与 `Lyricist` 角色合并写入 `LYRICIST`；与标准标签属性同名的制作人员角色自动添加 `CREDIT ` 前缀，避免覆盖标准字段。
 - **外置文件**：每个输出目录写入一次 `Cover.jpg`；外置 `.lrc` / `.ttml` 歌词跟随最终音频文件名。
 

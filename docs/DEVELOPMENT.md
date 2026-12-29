@@ -77,6 +77,23 @@ CGO_ENABLED=0 go tool mygo vet .
 
 提交前可运行 `CGO_ENABLED=0 golangci-lint fmt ./...` 统一格式化源码。
 
+### 可选：FFmpeg M4A 完整性交叉校验
+
+当改动涉及 M4A 容器重写（[mp4.go](../internal/media/mp4.go)）时，可在安装 `ffmpeg` 与 `ffprobe` 的本机环境运行带 `ffmpeg` Build Tag 的可选测试（使用 `testdata/silence.m4a` 对默认、裸容器、faststart / non-faststart、增量写入与清空模式执行严格解封装解码、音频 PCM MD5 一致性与 `ffprobe` 标签/封面流校验；默认 `go test ./...` 不包含此用例）：
+
+Windows（PowerShell）
+
+```powershell
+$env:CGO_ENABLED = '0'
+go test -tags=ffmpeg -v -count=1 -run TestM4AFFmpeg ./internal/media
+```
+
+macOS（终端）
+
+```bash
+CGO_ENABLED=0 go test -tags=ffmpeg -v -count=1 -run TestM4AFFmpeg ./internal/media
+```
+
 测试使用本地 HTTP 服务、虚构凭据和静音媒体样本。[Lint 工作流](../.github/workflows/lint.yml) 在推送到 `main` 和 Pull Request 时对三个目标平台运行 `golangci-lint`、`go vet` 与 `mygo vet`；[Release 工作流](../.github/workflows/release.yml) 在 Windows x64 和 macOS ARM64 上运行本机 Go 测试并打包。`darwin/amd64` 仅用于静态检查。目标系统上的图形窗口与真实 Apple Music 请求需单独验收。
 
 ## 版本管理

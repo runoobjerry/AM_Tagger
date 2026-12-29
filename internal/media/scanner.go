@@ -11,8 +11,6 @@ import (
 	"strconv"
 	"strings"
 
-	"go.senan.xyz/taglib"
-
 	"am-tagger/internal/applemusic"
 	"am-tagger/internal/config"
 )
@@ -91,7 +89,7 @@ func read(root, path string) (File, error) {
 	if flac {
 		tags, err = readFLACTags(path)
 	} else {
-		tags, err = taglib.ReadTags(path)
+		tags, err = readM4ATags(path)
 	}
 	if err != nil {
 		return File{}, err

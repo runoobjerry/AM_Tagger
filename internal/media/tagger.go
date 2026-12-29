@@ -8,8 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"go.senan.xyz/taglib"
-
 	"am-tagger/internal/applemusic"
 	"am-tagger/internal/config"
 )
@@ -150,7 +148,13 @@ func (b Batch) tagsFor(path string, t *applemusic.Track) map[string][]string {
 		cleaned := cleanTagValue(value)
 		switch field {
 		case config.FieldArtist, config.FieldAlbumArtist, config.FieldComposer:
-			tags[k] = names(cleaned)
+			if parts := names(cleaned); len(parts) > 0 {
+				if flac {
+					tags[k] = parts
+				} else {
+					tags[k] = []string{strings.Join(parts, ", ")}
+				}
+			}
 		default:
 			tags[k] = []string{cleaned}
 		}
@@ -159,29 +163,4 @@ func (b Batch) tagsFor(path string, t *applemusic.Track) map[string][]string {
 		addCredits(tags, t.Credits, flac)
 	}
 	return tags
-}
-
-func writeTags(path string, tags map[string][]string, clearExisting bool, cover []byte) error {
-	var opt taglib.WriteOption
-	if clearExisting {
-		opt = taglib.Clear
-		props, err := taglib.ReadProperties(path)
-		if err != nil {
-			return err
-		}
-		for range props.Images {
-			if err = taglib.WriteImage(path, nil); err != nil {
-				return err
-			}
-		}
-	}
-	if len(tags) > 0 || clearExisting {
-		if err := taglib.WriteTags(path, tags, opt); err != nil {
-			return err
-		}
-	}
-	if len(cover) > 0 {
-		return taglib.WriteImageOptions(path, cover, 0, "Front Cover", "", "")
-	}
-	return nil
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"image/jpeg"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,13 +15,63 @@ import (
 	"testing"
 	"time"
 
+	"github.com/abema/go-mp4"
 	native "github.com/egoist/mygo/ui"
-	"go.senan.xyz/taglib"
 
 	"am-tagger/internal/applemusic"
 	"am-tagger/internal/config"
+	"am-tagger/internal/media"
 	"am-tagger/internal/ui"
 )
+
+func readMP4IlstData(t *testing.T, path string, atom mp4.BoxType) []byte {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	ilstBoxes, err := mp4.ExtractBox(f, nil, mp4.BoxPath{mp4.BoxTypeMoov(), mp4.BoxTypeUdta(), mp4.BoxTypeMeta(), mp4.BoxTypeIlst()})
+	if err != nil || len(ilstBoxes) == 0 {
+		t.Fatalf("missing ilst box: boxes=%d err=%v", len(ilstBoxes), err)
+	}
+	bi := ilstBoxes[0]
+	if _, err := bi.SeekToPayload(f); err != nil {
+		t.Fatal(err)
+	}
+	end := bi.Offset + bi.Size
+	for {
+		cur, err := f.Seek(0, io.SeekCurrent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if uint64(cur) >= end {
+			break
+		}
+		item, err := mp4.ReadBoxInfo(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if item.Type == atom {
+			dataBox, err := mp4.ReadBoxInfo(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			payload := make([]byte, dataBox.Size-dataBox.HeaderSize)
+			if _, err := io.ReadFull(f, payload); err != nil {
+				t.Fatal(err)
+			}
+			if len(payload) < 8 {
+				t.Fatalf("truncated data atom for %s", atom.String())
+			}
+			return payload[8:]
+		}
+		if _, err := item.SeekToEnd(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return nil
+}
 
 // Route every outgoing request in this test binary to the local fixture.
 type localTransport struct {
@@ -140,13 +191,15 @@ func TestAlbumToDisk(t *testing.T) {
 	if _, err := os.Stat(in); !os.IsNotExist(err) {
 		t.Fatal("original still present")
 	}
-	tags, err := taglib.ReadTags(out)
-	if err != nil || tags["TITLE"][0] != "月光" || tags["LYRICS"][0] != "月光" || tags["ALBUM"][0] != "专辑" {
-		t.Fatal(tags, err)
+	scanned, err := media.Scan([]string{out})
+	if err != nil || len(scanned) != 1 || scanned[0].Values[config.FieldTitle] != "月光" || scanned[0].Values[config.FieldAlbum] != "专辑" {
+		t.Fatal(scanned, err)
 	}
-	img, err := taglib.ReadImage(out)
-	if err != nil || !bytes.Equal(img, fullCover.Bytes()) {
-		t.Fatal("cover", err)
+	if gotLyrics := string(readMP4IlstData(t, out, mp4.BoxType{0xA9, 'l', 'y', 'r'})); gotLyrics != "月光" {
+		t.Fatalf("lyrics mismatch: %q", gotLyrics)
+	}
+	if img := readMP4IlstData(t, out, mp4.StrToBoxType("covr")); !bytes.Equal(img, fullCover.Bytes()) {
+		t.Fatal("cover mismatch")
 	}
 	for name, want := range map[string]string{
 		"Cover.jpg":   fullCover.String(),

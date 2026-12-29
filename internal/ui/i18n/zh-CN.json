@@ -139,7 +139,7 @@
   "settings.invalid": "无订阅，将使用基础元数据",
   "settings.validateError": "校验失败，请重试。",
   "settings.about": "关于",
-  "settings.stack": "基于 MyGo · Lobe UI · Taglib 开发，遵循 AGPL-3.0协议。",
+  "settings.stack": "基于 MyGo · Lobe UI · go-mp4 开发，遵循 AGPL-3.0协议。",
 
   "toast.fetched": "获取基础元数据成功",
   "toast.fetchedWithLyrics": "获取基础元数据和歌词成功",
