@@ -39,7 +39,7 @@ func sample(t *testing.T, files ...string) Batch {
 	must(t, err)
 	for i, f := range files {
 		raw := m4aRaw
-		if isFLAC(f) {
+		if strings.EqualFold(filepath.Ext(f), ".flac") {
 			raw = flacRaw
 		}
 		must(t, os.WriteFile(filepath.Join(dir, f), raw, 0o644))
@@ -234,13 +234,13 @@ func TestRoundTrip(t *testing.T) {
 func TestLyricistMapping(t *testing.T) {
 	b := sample(t, "no-credit.m4a")
 	b.Album.Tracks[0].Credits = map[string][]string{"Guitar": {"Jim"}}
-	got := b.tagsFor(b.Files[0].Path, &b.Album.Tracks[0])
+	got := mp4TagsFromUpdate(b.tagUpdate(&b.Album.Tracks[0], nil))
 	if !slices.Equal(got["LYRICS"], []string{"歌"}) || len(got["LYRICIST"]) != 0 {
 		t.Fatalf("expected lyrics text without lyricist from TTML, got %v", got)
 	}
 
 	b.Album.Tracks[0].Credits = map[string][]string{"Lyrics": {"L1, L2"}, "Lyricist": {"L2", "L3"}}
-	got = b.tagsFor(b.Files[0].Path, &b.Album.Tracks[0])
+	got = mp4TagsFromUpdate(b.tagUpdate(&b.Album.Tracks[0], nil))
 	if !slices.Equal(got["LYRICS"], []string{"歌"}) || !slices.Equal(got["LYRICIST"], []string{"L2", "L3", "L1"}) || len(got["CREDIT LYRICS"]) != 0 || len(got["CREDIT LYRICIST"]) != 0 {
 		t.Fatalf("unexpected lyricist mapping: %v", got)
 	}
@@ -831,7 +831,7 @@ func TestFLACPreservesAudioFramesAndSecondaryPictures(t *testing.T) {
 	must(t, jpeg.Encode(&img2, image.NewRGBA(image.Rect(0, 0, 5, 4)), nil))
 	must(t, jpeg.Encode(&newFront, image.NewRGBA(image.Rect(0, 0, 7, 6)), nil))
 	writeFLACFixture(t, p, nil, [][]byte{
-		encodeTestFLACPictureBlock(flacPictureFront, "image/jpeg", "old", img1.Bytes()),
+		encodeTestFLACPictureBlock(pictureTypeFront, "image/jpeg", "old", img1.Bytes()),
 		encodeTestFLACPictureBlock(4, "image/jpeg", "back", img2.Bytes()),
 	})
 
@@ -868,7 +868,7 @@ func TestFLACPreservesAudioFramesAndSecondaryPictures(t *testing.T) {
 }
 
 func TestFLACRejectsOversizedCoverBlock(t *testing.T) {
-	oversized := make([]byte, flacMaxBlockSize)
+	oversized := make([]byte, vorbisMaxBlockSize)
 	if _, err := encodeFLACPicture(oversized); err == nil {
 		t.Fatal("expected error for FLAC picture exceeding 24-bit block length limit")
 	}

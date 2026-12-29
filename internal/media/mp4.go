@@ -569,7 +569,7 @@ func encodeFreeformBox(mean, name string, values []string) []byte {
 }
 
 func detectMP4ImageType(data []byte) uint32 {
-	if len(data) >= 8 && string(data[:8]) == "\x89PNG\r\n\x1a\n" {
+	if detectPictureMIME(data) == "image/png" {
 		return mp4DataTypePNG
 	}
 	return mp4DataTypeJPEG
@@ -1133,6 +1133,60 @@ func planM4AInPlace(topBoxes []mp4.BoxInfo, moovIdx int, children []mp4RawBox, c
 	return nil, -1, false
 }
 
+type mp4Format struct{}
+
+func (mp4Format) readTags(path string) (map[string][]string, error) {
+	return readM4ATags(path)
+}
+
+func (mp4Format) writeAudio(req writeRequest) (bool, os.FileInfo, error) {
+	tags := mp4TagsFromUpdate(req.update)
+	return writeM4AAudio(
+		req.root, req.stage, req.oldName, req.stageName, req.wantInfo,
+		tags, req.update.Clear, req.update.Cover, req.beforeInPlace,
+	)
+}
+
+func mp4TagsFromUpdate(u TagUpdate) map[string][]string {
+	tags := map[string][]string{}
+	set := func(key, val string) {
+		if val != "" {
+			tags[key] = []string{val}
+		}
+	}
+	set("TITLE", u.Title)
+	if len(u.Artists) > 0 {
+		tags["ARTIST"] = []string{strings.Join(u.Artists, ", ")}
+	}
+	set("ALBUM", u.Album)
+	if len(u.AlbumArtists) > 0 {
+		tags["ALBUMARTIST"] = []string{strings.Join(u.AlbumArtists, ", ")}
+	}
+	if len(u.Composers) > 0 {
+		tags["COMPOSER"] = []string{strings.Join(u.Composers, ", ")}
+	}
+	set("GENRE", u.Genre)
+	set("DATE", u.Date)
+	if u.HasTrack {
+		tags["TRACKNUMBER"] = []string{fmt.Sprintf("%d/%d", u.Track, u.TrackTotal)}
+	}
+	if u.HasDisc {
+		tags["DISCNUMBER"] = []string{fmt.Sprintf("%d/%d", u.Disc, u.DiscTotal)}
+	}
+	set("ISRC", u.ISRC)
+	set("UPC", u.UPC)
+	set("LABEL", u.Label)
+	set("COPYRIGHT", u.Copyright)
+	set("LYRICS", u.Lyrics)
+	for _, key := range slices.Sorted(maps.Keys(u.Credits)) {
+		if key == "" || strings.ContainsRune(key, 0) {
+			continue
+		}
+		tags[key] = append(tags[key], u.Credits[key]...)
+	}
+	return tags
+}
+
 func writeM4AAudio(root, stage *os.Root, old, name string, want os.FileInfo, tags map[string][]string, clearExisting bool, cover []byte, beforeInPlace func() error) (bool, os.FileInfo, error) {
 	src, err := openCheckedAudio(root, old, os.O_RDWR, want)
 	if err != nil {
@@ -1165,7 +1219,7 @@ func writeM4AAudio(root, stage *os.Root, old, name string, want os.FileInfo, tag
 				return false, nil, err
 			}
 		}
-		writeErr := writeFullAt(src, inPlaceBytes, int64(oldMoov.Offset)) //nolint:gosec // box offset fits int64 file offset
+		_, writeErr := src.WriteAt(inPlaceBytes, int64(oldMoov.Offset)) //nolint:gosec // box offset fits int64 file offset
 		if writeErr == nil && truncateTo >= 0 {
 			writeErr = src.Truncate(truncateTo)
 		}

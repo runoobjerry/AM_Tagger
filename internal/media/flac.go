@@ -2,19 +2,13 @@ package media
 
 import (
 	"bufio"
-	"bytes"
-	"encoding/binary"
 	"errors"
 	"fmt"
-	"image"
-	"image/color"
-	_ "image/jpeg" // register JPEG decoder for picture dimensions
-	_ "image/png"  // register PNG decoder for picture dimensions
 	"io"
 	"maps"
-	"math"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -26,21 +20,83 @@ const (
 	flacBlockPicture    = 6
 	flacBlockInvalid    = 127
 	flacStreamInfoSize  = 34
-	flacMaxBlockSize    = (1 << 24) - 1
 	flacPaddingSize     = 4096
-	flacPictureFront    = 3
-	flacDefaultVendor   = "AM Tagger"
 )
 
 var ErrInvalidFLAC = errors.New("invalid FLAC file")
 
+type flacFormat struct{}
+
+func (flacFormat) readTags(path string) (map[string][]string, error) {
+	return readFLACTags(path)
+}
+
+func (flacFormat) writeAudio(req writeRequest) (bool, os.FileInfo, error) {
+	tags := flacTagsFromUpdate(req.update)
+	return writeFLACAudio(
+		req.root, req.stage, req.oldName, req.stageName, req.wantInfo,
+		tags, req.update.Clear, req.update.Cover, req.beforeInPlace,
+	)
+}
+
+func flacTagsFromUpdate(u TagUpdate) map[string][]string {
+	tags := map[string][]string{}
+	set := func(key, val string) {
+		if val != "" {
+			tags[key] = []string{val}
+		}
+	}
+	set("TITLE", u.Title)
+	if len(u.Artists) > 0 {
+		tags["ARTIST"] = u.Artists
+	}
+	set("ALBUM", u.Album)
+	if len(u.AlbumArtists) > 0 {
+		tags["ALBUMARTIST"] = u.AlbumArtists
+	}
+	if len(u.Composers) > 0 {
+		tags["COMPOSER"] = u.Composers
+	}
+	set("GENRE", u.Genre)
+	set("DATE", u.Date)
+	if u.HasTrack {
+		if u.Track > 0 {
+			tags["TRACKNUMBER"] = []string{strconv.Itoa(u.Track)}
+		}
+		if u.TrackTotal > 0 {
+			tags["TRACKTOTAL"] = []string{strconv.Itoa(u.TrackTotal)}
+			tags["TOTALTRACKS"] = nil
+		}
+	}
+	if u.HasDisc {
+		if u.Disc > 0 {
+			tags["DISCNUMBER"] = []string{strconv.Itoa(u.Disc)}
+		}
+		if u.DiscTotal > 0 {
+			tags["DISCTOTAL"] = []string{strconv.Itoa(u.DiscTotal)}
+			tags["TOTALDISCS"] = nil
+		}
+	}
+	set("ISRC", u.ISRC)
+	if u.UPC != "" {
+		tags["BARCODE"] = []string{u.UPC}
+		tags["UPC"] = nil
+	}
+	set("LABEL", u.Label)
+	set("COPYRIGHT", u.Copyright)
+	set("LYRICS", u.Lyrics)
+	for _, key := range slices.Sorted(maps.Keys(u.Credits)) {
+		if !isValidVorbisKey(key) {
+			continue
+		}
+		tags[key] = append(tags[key], u.Credits[key]...)
+	}
+	return tags
+}
+
 type flacBlock struct {
 	kind byte
 	data []byte
-}
-
-type vorbisEntry struct {
-	key, val string
 }
 
 type flacHeader struct {
@@ -172,125 +228,6 @@ func parseFLACHeader(r io.Reader) (*flacHeader, error) {
 	return h, nil
 }
 
-func parseVorbisComment(data []byte) (string, []vorbisEntry, error) {
-	if len(data) < 4 {
-		return "", nil, fmt.Errorf("%w: truncated Vorbis comment", ErrInvalidFLAC)
-	}
-	vendorLen := binary.LittleEndian.Uint32(data[:4])
-	rest := data[4:]
-	if uint64(vendorLen) > uint64(len(rest)) {
-		return "", nil, fmt.Errorf("%w: invalid Vorbis vendor length", ErrInvalidFLAC)
-	}
-	vendor := string(rest[:vendorLen])
-	rest = rest[vendorLen:]
-
-	if len(rest) < 4 {
-		return "", nil, fmt.Errorf("%w: missing Vorbis comment count", ErrInvalidFLAC)
-	}
-	count := binary.LittleEndian.Uint32(rest[:4])
-	rest = rest[4:]
-	// Each entry needs at least 4 bytes for its length prefix.
-	if uint64(count)*4 > uint64(len(rest)) {
-		return "", nil, fmt.Errorf("%w: invalid Vorbis comment count", ErrInvalidFLAC)
-	}
-
-	entries := make([]vorbisEntry, 0, count)
-	for range count {
-		if len(rest) < 4 {
-			return "", nil, fmt.Errorf("%w: truncated Vorbis entry length", ErrInvalidFLAC)
-		}
-		n := binary.LittleEndian.Uint32(rest[:4])
-		rest = rest[4:]
-		if uint64(n) > uint64(len(rest)) {
-			return "", nil, fmt.Errorf("%w: truncated Vorbis entry", ErrInvalidFLAC)
-		}
-		if k, v, ok := strings.Cut(string(rest[:n]), "="); ok && k != "" {
-			entries = append(entries, vorbisEntry{key: k, val: v})
-		}
-		rest = rest[n:]
-	}
-	return vendor, entries, nil
-}
-
-func checkedUint32(n int) uint32 {
-	if n < 0 || n > math.MaxUint32 {
-		panic("flac: integer out of uint32 range")
-	}
-	return uint32(n)
-}
-
-func encodeVorbisComment(vendor string, entries []vorbisEntry) ([]byte, error) {
-	if vendor == "" {
-		vendor = flacDefaultVendor
-	}
-	size := 4 + len(vendor) + 4
-	for _, e := range entries {
-		size += 4 + len(e.key) + 1 + len(e.val)
-	}
-	if size > flacMaxBlockSize {
-		return nil, fmt.Errorf("FLAC Vorbis comment exceeds 16 MiB limit (%d bytes)", size)
-	}
-	buf := make([]byte, 0, size)
-	buf = binary.LittleEndian.AppendUint32(buf, checkedUint32(len(vendor)))
-	buf = append(buf, vendor...)
-	buf = binary.LittleEndian.AppendUint32(buf, checkedUint32(len(entries)))
-	for _, e := range entries {
-		buf = binary.LittleEndian.AppendUint32(buf, checkedUint32(len(e.key)+1+len(e.val)))
-		buf = append(buf, e.key...)
-		buf = append(buf, '=')
-		buf = append(buf, e.val...)
-	}
-	return buf, nil
-}
-
-func detectPictureMIME(data []byte) string {
-	switch {
-	case len(data) >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF:
-		return "image/jpeg"
-	case len(data) >= 8 && string(data[:8]) == "\x89PNG\r\n\x1a\n":
-		return "image/png"
-	case len(data) >= 6 && (string(data[:6]) == "GIF87a" || string(data[:6]) == "GIF89a"):
-		return "image/gif"
-	case len(data) >= 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "WEBP":
-		return "image/webp"
-	default:
-		return "application/octet-stream"
-	}
-}
-
-func encodeFLACPicture(cover []byte) ([]byte, error) {
-	mime := detectPictureMIME(cover)
-	size := 32 + len(mime) + len(cover)
-	if size > flacMaxBlockSize {
-		return nil, fmt.Errorf("FLAC cover exceeds 16 MiB limit (%d bytes)", size)
-	}
-	var width, height, depth uint32
-	if cfg, _, err := image.DecodeConfig(bytes.NewReader(cover)); err == nil && cfg.Width > 0 && cfg.Height > 0 {
-		width = checkedUint32(cfg.Width)
-		height = checkedUint32(cfg.Height)
-		switch cfg.ColorModel {
-		case color.RGBAModel, color.NRGBAModel:
-			depth = 32
-		case color.YCbCrModel:
-			depth = 24
-		case color.GrayModel:
-			depth = 8
-		}
-	}
-	buf := make([]byte, 0, size)
-	buf = binary.BigEndian.AppendUint32(buf, flacPictureFront)
-	buf = binary.BigEndian.AppendUint32(buf, checkedUint32(len(mime)))
-	buf = append(buf, mime...)
-	buf = binary.BigEndian.AppendUint32(buf, 0) // empty description
-	buf = binary.BigEndian.AppendUint32(buf, width)
-	buf = binary.BigEndian.AppendUint32(buf, height)
-	buf = binary.BigEndian.AppendUint32(buf, depth)
-	buf = binary.BigEndian.AppendUint32(buf, 0) // non-indexed color count
-	buf = binary.BigEndian.AppendUint32(buf, checkedUint32(len(cover)))
-	buf = append(buf, cover...)
-	return buf, nil
-}
-
 func buildFLACBlocks(h *flacHeader, tags map[string][]string, clearExisting bool, cover []byte) ([]flacBlock, error) {
 	var entries []vorbisEntry
 	if !clearExisting {
@@ -385,7 +322,7 @@ func writeFLACAudio(root, stage *os.Root, old, name string, want os.FileInfo, ta
 	}
 
 	rem := header.audioOffset - flacHeaderSize(blocks)
-	if rem == 0 || (rem >= 4 && rem-4 <= flacMaxBlockSize) {
+	if rem == 0 || (rem >= 4 && rem-4 <= vorbisMaxBlockSize) {
 		if rem >= 4 {
 			blocks = append(blocks, flacBlock{kind: flacBlockPadding, data: make([]byte, rem-4)})
 		}
@@ -395,7 +332,7 @@ func writeFLACAudio(root, stage *os.Root, old, name string, want os.FileInfo, ta
 				return false, nil, err
 			}
 		}
-		writeErr := writeFullAt(src, encoded, 0)
+		_, writeErr := src.WriteAt(encoded, 0)
 		closeErr := src.Close()
 		src = nil
 		if writeErr != nil {

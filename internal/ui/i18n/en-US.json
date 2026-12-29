@@ -34,9 +34,8 @@
   "files.move": "Drag to reorder",
   "files.empty": "Drop M4A or FLAC files here",
   "files.dropHint": "Or import files or folders from the toolbar above",
-  "files.filterAudio": "Audio files (M4A, FLAC)",
-  "files.filterM4A": "M4A audio",
-  "files.filterFLAC": "FLAC audio",
+  "files.filterAudio": "Audio files ({formats})",
+  "files.filterFormat": "{format} audio",
 
   "field.filename": "Filename",
   "field.title": "Title",

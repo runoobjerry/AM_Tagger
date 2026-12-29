@@ -34,9 +34,8 @@
   "files.move": "拖动调整顺序",
   "files.empty": "将 M4A 或 FLAC 文件拖到这里",
   "files.dropHint": "也可以从右上角导入文件或文件夹",
-  "files.filterAudio": "音频文件 (M4A, FLAC)",
-  "files.filterM4A": "M4A 音频",
-  "files.filterFLAC": "FLAC 音频",
+  "files.filterAudio": "音频文件 ({formats})",
+  "files.filterFormat": "{format} 音频",
 
   "field.filename": "文件名",
   "field.title": "标题",

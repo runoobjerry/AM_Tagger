@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 
 	"am-tagger/internal/applemusic"
@@ -54,55 +53,14 @@ func cleanTagValue(s string) string {
 	return strings.ReplaceAll(s, "\v", " ")
 }
 
-func isValidVorbisKey(key string) bool {
-	if key == "" {
-		return false
+func normalizeCredits(credits map[string][]string) map[string][]string {
+	if len(credits) == 0 {
+		return nil
 	}
-	for i := range len(key) {
-		c := key[i]
-		if c < 0x20 || c > 0x7D || c == '=' {
-			return false
-		}
-	}
-	return true
-}
-
-func addFLACField(tags map[string][]string, field, value string, t *applemusic.Track) bool {
-	switch field {
-	case config.FieldTrack:
-		if t.Number > 0 {
-			tags["TRACKNUMBER"] = []string{strconv.Itoa(t.Number)}
-		}
-		if t.Total > 0 {
-			tags["TRACKTOTAL"] = []string{strconv.Itoa(t.Total)}
-			tags["TOTALTRACKS"] = nil
-		}
-		return true
-	case config.FieldDisc:
-		if t.Disc > 0 {
-			tags["DISCNUMBER"] = []string{strconv.Itoa(t.Disc)}
-		}
-		if t.Discs > 0 {
-			tags["DISCTOTAL"] = []string{strconv.Itoa(t.Discs)}
-			tags["TOTALDISCS"] = nil
-		}
-		return true
-	case config.FieldUPC:
-		tags["BARCODE"] = []string{cleanTagValue(value)}
-		tags["UPC"] = nil
-		return true
-	}
-	return false
-}
-
-func addCredits(tags map[string][]string, credits map[string][]string, flac bool) {
+	out := map[string][]string{}
 	for _, role := range slices.Sorted(maps.Keys(credits)) {
 		key := strings.ToUpper(strings.Join(strings.Fields(role), " "))
-		if flac {
-			if !isValidVorbisKey(key) {
-				continue
-			}
-		} else if key == "" || strings.ContainsRune(key, 0) {
+		if key == "" {
 			continue
 		}
 		switch key {
@@ -117,50 +75,62 @@ func addCredits(tags map[string][]string, credits map[string][]string, flac bool
 		}
 		for _, v := range credits[role] {
 			for _, name := range names(cleanTagValue(v)) {
-				if key == "LYRICIST" && slices.Contains(tags[key], name) {
+				if key == "LYRICIST" && slices.Contains(out[key], name) {
 					continue
 				}
-				tags[key] = append(tags[key], name)
+				out[key] = append(out[key], name)
 			}
 		}
 	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
-func (b Batch) tagsFor(path string, t *applemusic.Track) map[string][]string {
-	tags := map[string][]string{}
-	flac := isFLAC(path)
-	values := Values(b.Album, t)
-	values[config.FieldLyrics] = t.Lyrics.EmbeddedText(b.Lyrics.Replace, b.Lyrics.Locale)
-	for field, value := range values {
-		if !b.Options.Fields[field] || value == "" {
-			continue
-		}
-		if flac && addFLACField(tags, field, value, t) {
-			continue
-		}
-		k := strings.ToUpper(field)
-		switch field {
-		case config.FieldTrack, config.FieldDisc:
-			k += "NUMBER"
-		case config.FieldAlbumArtist:
-			k = "ALBUMARTIST"
-		}
-		cleaned := cleanTagValue(value)
-		switch field {
-		case config.FieldArtist, config.FieldAlbumArtist, config.FieldComposer:
-			if parts := names(cleaned); len(parts) > 0 {
-				if flac {
-					tags[k] = parts
-				} else {
-					tags[k] = []string{strings.Join(parts, ", ")}
-				}
-			}
-		default:
-			tags[k] = []string{cleaned}
-		}
+func (b Batch) tagUpdate(t *applemusic.Track, cover []byte) TagUpdate {
+	u := TagUpdate{
+		Cover: cover,
+		Clear: b.Options.Clear,
 	}
-	if b.Options.Fields[config.FieldCredits] {
-		addCredits(tags, t.Credits, flac)
+	enabled := func(field string) bool { return b.Options.Fields[field] }
+	cleanIf := func(field, value string) string {
+		if !enabled(field) || value == "" {
+			return ""
+		}
+		return cleanTagValue(value)
 	}
-	return tags
+	namesIf := func(field, value string) []string {
+		if v := cleanIf(field, value); v != "" {
+			return names(v)
+		}
+		return nil
+	}
+
+	u.Title = cleanIf(config.FieldTitle, t.Title)
+	u.Artists = namesIf(config.FieldArtist, t.Artist)
+	u.Album = cleanIf(config.FieldAlbum, b.Album.Name)
+	u.AlbumArtists = namesIf(config.FieldAlbumArtist, b.Album.Artist)
+	u.Composers = namesIf(config.FieldComposer, t.Composer)
+	u.Genre = cleanIf(config.FieldGenre, t.Genre)
+	u.Date = cleanIf(config.FieldDate, cmp.Or(t.Date, b.Album.Date))
+	if enabled(config.FieldTrack) && (t.Number > 0 || t.Total > 0) {
+		u.HasTrack = true
+		u.Track = t.Number
+		u.TrackTotal = t.Total
+	}
+	if enabled(config.FieldDisc) && (t.Disc > 0 || t.Discs > 0) {
+		u.HasDisc = true
+		u.Disc = t.Disc
+		u.DiscTotal = t.Discs
+	}
+	u.ISRC = cleanIf(config.FieldISRC, t.ISRC)
+	u.UPC = cleanIf(config.FieldUPC, b.Album.UPC)
+	u.Label = cleanIf(config.FieldLabel, b.Album.Label)
+	u.Copyright = cleanIf(config.FieldCopyright, b.Album.Copyright)
+	u.Lyrics = cleanIf(config.FieldLyrics, t.Lyrics.EmbeddedText(b.Lyrics.Replace, b.Lyrics.Locale))
+	if enabled(config.FieldCredits) {
+		u.Credits = normalizeCredits(t.Credits)
+	}
+	return u
 }

@@ -16,7 +16,10 @@ flowchart LR
   UI --> Media["internal/media 扫描、配对与写入"]
   UI --> AM
   UI --> Cfg
-  Media --> MP4["go-mp4 (纯 Go ISO-BMFF)"]
+  Media --> Format["format.go 格式注册表"]
+  Format --> MP4["mp4.go MP4 引擎"]
+  Format --> FLAC["flac.go FLAC 引擎"]
+  FLAC --> Vorbis["vorbis.go Vorbis/图片辅助"]
   Media --> FS["本地音频目录 (os.Root)"]
   Media --> AM
   Media --> Cfg
@@ -34,7 +37,7 @@ flowchart LR
 | --- | --- | --- |
 | 启动装配 | [`cmd/am-tagger/main.go`](../cmd/am-tagger/main.go) | 初始化日志、加载配置、显式装配 `applemusic.Client` 与 MyGo 窗口，并在写入期间拦截窗口关闭转为取消 |
 | 原生工作台 | [`internal/ui/state.go`](../internal/ui/state.go)、[`workspace.go`](../internal/ui/workspace.go) | 管理响应式信号状态、文件队列交互、槽位派生预览与后台任务编排（内部源码地图见 [UI 设计与交互指南](UI_DESIGN.md)） |
-| 媒体处理 | [`internal/media/scanner.go`](../internal/media/scanner.go)、[`writer.go`](../internal/media/writer.go) | 扫描与排序音频、与曲目逐槽位配对、校验路径安全、渲染文件名与标签映射并执行隔离写入与发布 |
+| 媒体处理 | [`internal/media/format.go`](../internal/media/format.go)、[`scanner.go`](../internal/media/scanner.go)、[`tagger.go`](../internal/media/tagger.go)、[`writer.go`](../internal/media/writer.go)、[`mp4.go`](../internal/media/mp4.go)、[`flac.go`](../internal/media/flac.go)、[`vorbis.go`](../internal/media/vorbis.go) | 通过格式注册表与格式无关的 `TagUpdate` 统一调度音频扫描、槽位配对、路径安全校验、模板重命名、标签读写与隔离发布，并向 UI 提供支持格式列表 |
 | Apple Music 客户端 | [`internal/applemusic/auth.go`](../internal/applemusic/auth.go)、[`client.go`](../internal/applemusic/client.go)、[`cover.go`](../internal/applemusic/cover.go)、[`match.go`](../internal/applemusic/match.go)、[`lyrics.go`](../internal/applemusic/lyrics.go) | 抓取与刷新公开 JWT、校验订阅归属区、解析专辑链接与本地反查、并发拉取多区域目录与制作人员、下载专辑封面并批量拉取与转换歌词 |
 | 配置与目录 | [`internal/config/store.go`](../internal/config/store.go) | 定位数据基准目录（macOS 为 `~/Library/Application Support/AM Tagger`，Windows 为主程序同目录，支持 `AM_TAGGER_HOME` 隔离），原子读写 `config.yaml` 与 `.runtime` 下的 JSON 缓存 |
 
@@ -108,7 +111,7 @@ flowchart TB
 
 - **写前校验与原地/暂存混合写入**：确认前由 `Preflight` 检查冲突与路径安全，执行时按当前磁盘状态再次核对；勾选「不再提醒」仅跳过确认弹窗，不跳过校验。音频写入在同目录 `os.Root` 隔离句柄（核验文件身份、大小与修改时间）下优先采用**原地覆写头部**以避开大文件音频体拷贝：FLAC 复用既有头部空间与 `PADDING` 块原地写入，M4A 在尾置 `moov`、原 `moov` 内 `free` 空间或紧邻顶层 `free` 盒可容纳时原地写入（必要时截断尾部）；空间不足或余量不足以构造合法填充盒时，自动回退至同目录私有临时子目录（`.am-<rand>`）经 1 MiB 缓冲流式重写并预留 4 KiB 填充空间，随后原子替换或排他硬链接发布。仅重命名不改标签时直接排他硬链接并删除旧名，仅导出外置歌词时不改写原音频。
 - **排他发布与外置文件**：同名写回通过原子替换完成；改名时通过硬链接排他创建目标，目标已存在或文件系统不支持硬链接时失败并保留原文件。外置 `Cover.jpg` 每个目录仅发布一次，外置歌词跟随最终音频名覆盖同名文件；音频与外置文件独立发布，后续失败不自动回滚已发布文件。
-- **字段、制作人员与模板边界**：仅提交已勾选且有值的字段，开启清空开关时才先移除旧封面与旧标签；未开启清空时，M4A 与 FLAC 均完整保留未勾选字段、未知原子与副图（勾选封面时仅替换索引 0）。M4A 中 `ARTIST`/`ALBUMARTIST`/`COMPOSER` 经 `,`/`&` 拆分后以 `", "` 拼接为单值字符串写入、`Credits` 写入多值 `----:com.apple.iTunes` 原子；FLAC 写入时将音轨号与碟号拆分为 `TRACKNUMBER`/`TRACKTOTAL`、`DISCNUMBER`/`DISCTOTAL` 并将条码写入 `BARCODE`（合并写入模式下勾选对应字段时同步清理 `TOTALTRACKS`/`TOTALDISCS`/`UPC` 同义旧键），所有多人字段均以多条 Vorbis Comment 写入；制作人员角色映射会避开与标准标签同名的键，FLAC 下直接跳过含 Vorbis 非法字符的键。重命名模板缺失文本字段时回退原标签值，并自动清洗非法字符与 Windows 保留名。
+- **字段、制作人员与模板边界**：`tagger.go` 统一产出格式无关的 `TagUpdate`（仅含已勾选且有值的字段、标准化后的 `Credits`、封面与清空标志），再由各格式引擎经 `format.go` 注册表按自身方言编码；UI 文件选择器的格式过滤器亦由 `media.SupportedFormats()` 动态生成。开启清空开关时才先移除旧封面与旧标签；未开启清空时，M4A 与 FLAC 均完整保留未勾选字段、未知原子与副图（勾选封面时仅替换索引 0）。M4A 中 `ARTIST`/`ALBUMARTIST`/`COMPOSER` 经 `,`/`&` 拆分后以 `", "` 拼接为单值字符串写入、`Credits` 写入多值 `----:com.apple.iTunes` 原子；FLAC 写入时（复用 `vorbis.go` 的 Vorbis Comment 与图片编解码辅助）将音轨号与碟号拆分为 `TRACKNUMBER`/`TRACKTOTAL`、`DISCNUMBER`/`DISCTOTAL` 并将条码写入 `BARCODE`（合并写入模式下勾选对应字段时同步清理 `TOTALTRACKS`/`TOTALDISCS`/`UPC` 同义旧键），所有多人字段均以多条 Vorbis Comment 写入；制作人员角色映射会避开与标准标签同名的键，FLAC 下直接跳过含 Vorbis 非法字符的键。重命名模板缺失文本字段时回退原标签值，并自动清洗非法字符与 Windows 保留名。
 - **顺序执行与取消收尾**：单个后台协程顺序处理曲目。取消时等待当前曲目完成，未开始项记为取消并计入跳过；单首失败不中断整批任务。写入结束后重扫已发布文件以更新列表路径与标签，同时释放预览引用与请求缓存。
 
 ## 业务与安全不变量

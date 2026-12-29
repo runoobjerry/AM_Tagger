@@ -32,15 +32,11 @@ type parsedFLACPicture struct {
 
 func readTagsForTest(t *testing.T, path string) map[string][]string {
 	t.Helper()
-	var (
-		tags map[string][]string
-		err  error
-	)
-	if isFLAC(path) {
-		tags, err = readFLACTags(path)
-	} else {
-		tags, err = readM4ATags(path)
+	fmtEntry, ok := lookupFormat(path)
+	if !ok {
+		t.Fatalf("unsupported test audio format: %s", path)
 	}
+	tags, err := fmtEntry.handler.readTags(path)
 	must(t, err)
 	return tags
 }
@@ -787,7 +783,7 @@ func TestFLACInPlaceOverwriteAndFallback(t *testing.T) {
 	must(t, err)
 	hdrNow, err := parseFLACHeader(bytes.NewReader(rawNow))
 	must(t, err)
-	probeTags := b.tagsFor(p, &b.Album.Tracks[0])
+	probeTags := flacTagsFromUpdate(b.tagUpdate(&b.Album.Tracks[0], nil))
 	probeBlocks, err := buildFLACBlocks(hdrNow, probeTags, false, nil)
 	must(t, err)
 	remNow := hdrNow.audioOffset - flacHeaderSize(probeBlocks)

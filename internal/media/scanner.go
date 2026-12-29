@@ -22,15 +22,6 @@ type File struct {
 	info       os.FileInfo
 }
 
-func isFLAC(name string) bool {
-	return strings.EqualFold(filepath.Ext(name), ".flac")
-}
-
-func supported(name string) bool {
-	ext := filepath.Ext(name)
-	return strings.EqualFold(ext, ".m4a") || strings.EqualFold(ext, ".flac")
-}
-
 func Scan(paths []string) ([]File, error) {
 	var files []File
 	var failures []error
@@ -84,13 +75,11 @@ func read(root, path string) (File, error) {
 	if err != nil {
 		return File{}, err
 	}
-	flac := isFLAC(path)
-	var tags map[string][]string
-	if flac {
-		tags, err = readFLACTags(path)
-	} else {
-		tags, err = readM4ATags(path)
+	fmtEntry, ok := lookupFormat(path)
+	if !ok {
+		return File{}, ErrPath
 	}
+	tags, err := fmtEntry.handler.readTags(path)
 	if err != nil {
 		return File{}, err
 	}
@@ -115,10 +104,10 @@ func read(root, path string) (File, error) {
 		discs = cmp.Or(first("DISCTOTAL"), first("TOTALDISCS"))
 	}
 	var upc string
-	if flac {
-		upc = cmp.Or(first("BARCODE"), first("UPC"))
-	} else {
-		upc = cmp.Or(first("UPC"), first("BARCODE"))
+	for _, key := range fmtEntry.upcKeys {
+		if upc = first(key); upc != "" {
+			break
+		}
 	}
 	return File{root, path, true, map[string]string{
 		config.ColumnFilename:     filepath.Base(path),

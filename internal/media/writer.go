@@ -239,7 +239,6 @@ func (b Batch) Refresh(r Report) []File {
 
 var errNoChanges = errors.New("no changes")
 
-//nolint:gocyclo // atomic copy, tag write, identity verification, and publish steps stay sequential in one pipeline
 func (b Batch) write(j job, covered map[string]bool) (bool, error) {
 	dir, old := filepath.Dir(j.File.Path), filepath.Base(j.File.Path)
 	var cover []byte
@@ -247,8 +246,8 @@ func (b Batch) write(j job, covered map[string]bool) (bool, error) {
 		cover = b.Cover
 	}
 	needCover := len(cover) > 0 && !covered[dir]
-	tags := b.tagsFor(j.File.Path, j.Track)
-	edit := len(tags) > 0 || len(cover) > 0 || b.Options.Clear
+	update := b.tagUpdate(j.Track, cover)
+	edit := update.hasEdits()
 	if !edit && old == j.target && len(j.lyrics) == 0 {
 		return false, errNoChanges
 	}
@@ -292,7 +291,7 @@ func (b Batch) write(j job, covered map[string]bool) (bool, error) {
 	published := false
 	switch {
 	case edit:
-		published, err = b.writeAudio(root, stage, dir, work, old, j, tags, cover, needCover)
+		published, err = b.writeAudio(root, stage, dir, work, old, j, update, needCover)
 		if err != nil {
 			return published, err
 		}
@@ -325,7 +324,11 @@ func (b Batch) write(j job, covered map[string]bool) (bool, error) {
 	return published, nil
 }
 
-func (b Batch) writeAudio(root, stage *os.Root, dir, work, old string, j job, tags map[string][]string, cover []byte, needCover bool) (bool, error) {
+func (b Batch) writeAudio(root, stage *os.Root, dir, work, old string, j job, update TagUpdate, needCover bool) (bool, error) {
+	fmtEntry, ok := lookupFormat(old)
+	if !ok {
+		return false, ErrPath
+	}
 	name := "audio" + filepath.Ext(old)
 	defer func() { _ = stage.Remove(name) }()
 	rel := filepath.Join(work, name)
@@ -344,16 +347,15 @@ func (b Batch) writeAudio(root, stage *os.Root, dir, work, old string, j job, ta
 		}
 		return nil
 	}
-	var (
-		inPlace bool
-		id      os.FileInfo
-		err     error
-	)
-	if isFLAC(old) {
-		inPlace, id, err = writeFLACAudio(root, stage, old, name, j.File.info, tags, b.Options.Clear, cover, beforeInPlace)
-	} else {
-		inPlace, id, err = writeM4AAudio(root, stage, old, name, j.File.info, tags, b.Options.Clear, cover, beforeInPlace)
-	}
+	inPlace, id, err := fmtEntry.handler.writeAudio(writeRequest{
+		root:          root,
+		stage:         stage,
+		oldName:       old,
+		stageName:     name,
+		wantInfo:      j.File.info,
+		update:        update,
+		beforeInPlace: beforeInPlace,
+	})
 	if err != nil {
 		if linked {
 			_ = root.Remove(j.target)
@@ -408,18 +410,6 @@ func copyLarge(dst io.Writer, src io.Reader) (int64, error) {
 
 func copyLargeN(dst io.Writer, src io.Reader, n int64) (int64, error) {
 	return copyLarge(dst, io.LimitReader(src, n))
-}
-
-func writeFullAt(f *os.File, data []byte, off int64) error {
-	for len(data) > 0 {
-		n, err := f.WriteAt(data, off)
-		if err != nil {
-			return err
-		}
-		data = data[n:]
-		off += int64(n)
-	}
-	return nil
 }
 
 func openCheckedAudio(root *os.Root, name string, flag int, want os.FileInfo) (*os.File, error) {

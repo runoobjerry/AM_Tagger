@@ -24,11 +24,7 @@ const (
 func (m *Model) pick(dir bool) {
 	opts := mygo.OpenDialogOptions{Multiple: true, Directory: dir}
 	if !dir {
-		opts.Filters = []mygo.FileFilter{
-			{Name: m.tr("files.filterAudio"), Extensions: []string{"m4a", "flac"}},
-			{Name: m.tr("files.filterM4A"), Extensions: []string{"m4a"}},
-			{Name: m.tr("files.filterFLAC"), Extensions: []string{"flac"}},
-		}
+		opts.Filters = m.audioFileFilters()
 	}
 	paths, err := mygo.Dialog.Open(opts)
 	if err != nil {
@@ -36,6 +32,26 @@ func (m *Model) pick(dir bool) {
 		return
 	}
 	m.Import(paths)
+}
+
+func (m *Model) audioFileFilters() []mygo.FileFilter {
+	formats := media.SupportedFormats()
+	names := make([]string, 0, len(formats))
+	allExts := make([]string, 0, len(formats))
+	filters := make([]mygo.FileFilter, 1, 1+len(formats))
+	for _, f := range formats {
+		names = append(names, f.Name)
+		allExts = append(allExts, f.Extensions...)
+		filters = append(filters, mygo.FileFilter{
+			Name:       m.trf("files.filterFormat", map[string]any{"format": f.Name}),
+			Extensions: f.Extensions,
+		})
+	}
+	filters[0] = mygo.FileFilter{
+		Name:       m.trf("files.filterAudio", map[string]any{"formats": strings.Join(names, ", ")}),
+		Extensions: allExts,
+	}
+	return filters
 }
 
 func (m *Model) table() {
