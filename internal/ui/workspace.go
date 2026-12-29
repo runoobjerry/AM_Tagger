@@ -16,10 +16,31 @@ import (
 	"am-tagger/internal/ui/lucide"
 )
 
-var (
-	catalogLocales     = []string{"zh-Hans-CN", "zh-Hant-TW", "en-US", "ja-JP", "ko-KR", "fr-FR", "de-DE", "es-ES", "it-IT", "pt-BR"}
-	supportedLanguages = []string{config.LangEN, config.LangZH}
-)
+var supportedLanguages = []string{config.LangEN, config.LangZH}
+
+var catalogLocaleOptions = []struct {
+	code  string
+	label string
+}{
+	{code: "zh-Hans-CN", label: "简体中文"},
+	{code: "zh-Hant-TW", label: "繁體中文"},
+	{code: "en-US", label: "English"},
+	{code: "ja-JP", label: "日本語"},
+	{code: "ko-KR", label: "한국어"},
+	{code: "fr-FR", label: "Français"},
+	{code: "de-DE", label: "Deutsch"},
+	{code: "es-ES", label: "Español"},
+	{code: "it-IT", label: "Italiano"},
+	{code: "pt-BR", label: "Português"},
+}
+
+var catalogLocales = func() []string {
+	codes := make([]string, len(catalogLocaleOptions))
+	for i, option := range catalogLocaleOptions {
+		codes[i] = option.code
+	}
+	return codes
+}()
 
 //go:embed i18n/*.json
 var messages embed.FS
@@ -46,6 +67,15 @@ func MatchLanguage(preferred []string) string {
 func (m *Model) tr(key string) string { return catalog.Format(m.Language.Peek(), key, nil) }
 func (m *Model) trf(key string, args map[string]any) string {
 	return catalog.Format(m.Language.Peek(), key, args)
+}
+
+func catalogLocaleLabel(locale string) string {
+	for _, option := range catalogLocaleOptions {
+		if option.code == locale {
+			return option.label
+		}
+	}
+	return locale
 }
 
 func (m *Model) View() {
@@ -142,7 +172,7 @@ func (m *Model) workspace() {
 			})
 			ui.Row().Style(kit.Row, s.Gap(6)).Children(func() {
 				ui.Text(m.tr("toolbar.locale")).Style(kit.TextCaption, kit.ToneSecondary)
-				kit.Select(m.Locale, catalogLocales, nil).Style(s.MinWidth(124)).Disabled(m.Fetching).OnChange(m.regionChanged)
+				kit.Select(m.Locale, catalogLocales, catalogLocaleLabel).Style(s.MinWidth(124)).Disabled(m.Fetching).OnChange(m.regionChanged)
 			})
 			kit.Separator()
 			ui.Row().Style(kit.Row, s.Gap(2)).Children(func() {

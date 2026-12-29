@@ -165,7 +165,7 @@ func (m *Model) lyricsModal(closeDialog func()) {
 					if v == "" {
 						return m.tr("lyrics.locale.follow")
 					}
-					return v
+					return catalogLocaleLabel(v)
 				}).Style(s.Width(180)).OnChange(m.save)
 			})
 			kit.FormRow(m.tr("lyrics.extra"), m.tr("lyrics.extraDesc"), func() {

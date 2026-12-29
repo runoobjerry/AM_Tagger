@@ -92,7 +92,7 @@ func TestSettings(t *testing.T) {
 	click("All (LRC + TTML)")
 	click("Line-by-line")
 	click("Follow metadata language")
-	click("ja-JP")
+	click("日本語")
 	click("Translation")
 	click("Translation & transliteration")
 	click(m.tr("lyrics.replace"))
