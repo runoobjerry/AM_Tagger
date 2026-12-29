@@ -4,17 +4,13 @@
   <p>一款本地 Apple Music 专辑元数据和歌词刮削程序</p>
 
   <p>
-    <a href="https://github.com/runoobjerry/AM_Tagger/releases"><img src="https://img.shields.io/badge/Version-v0.1.0-10B981?style=flat-square&logo=github&logoColor=white" alt="Version v0.1.0" /></a>
+    <a href="https://github.com/runoobjerry/AM_Tagger/releases"><img src="https://img.shields.io/badge/Version-v1.0.0-10B981?style=flat-square&logo=github&logoColor=white" alt="Version v1.0.0" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-3B82F6?style=flat-square" alt="License AGPL-3.0" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows%20x64%20%7C%20macOS%20ARM64-64748B?style=flat-square" alt="Platform Windows x64 | macOS ARM64" />
   </p>
   <p>
     <img src="https://img.shields.io/badge/Go-1.27.4-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.27.4" />
     <img src="https://img.shields.io/badge/MyGo-1.0.0--beta.14-FA243C?style=flat-square" alt="MyGo 1.0.0-beta.14" />
-    <img src="https://img.shields.io/badge/go--mp4-1.8.0-8B5CF6?style=flat-square" alt="go-mp4 1.8.0" />
-    <img src="https://img.shields.io/badge/CGO-Disabled-475569?style=flat-square" alt="CGO Disabled" />
-  </p>
-
   <p>
     <a href="./README.md"><img alt="简体中文文件" src="https://img.shields.io/badge/简体中文-d9d9d9"></a>
     <a href="./README_EN.md"><img alt="README in English" src="https://img.shields.io/badge/English-d9d9d9"></a>

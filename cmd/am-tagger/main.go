@@ -75,7 +75,7 @@ func main() {
 	mygo.App.WhenReady(func() {
 		version := mygo.App.Version()
 		if version == "" || version == "0.0.0" {
-			version = "0.1.0-dev"
+			version = "1.0.0-dev"
 		}
 		var win *mygo.Window
 		m := ui.New(settings, path, version, client, func(fn func()) { win.Update(fn) })
